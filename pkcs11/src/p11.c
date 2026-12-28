@@ -1817,7 +1817,10 @@ CK_BBOOL P11_GetEccPublicKey(CK_OBJECT_HANDLE Handle, EC_PUBLIC_KEY* eccpublicke
 
       // public point is encapuslated in tag 0x04, why ????
       // remove this TLV and get the key in uncompressed format
-      asn1_Check_SetTlv(&pTempBuffer[TEMP_BUFFER_OFFSET_ECPUBKEY], pubEccTemplate[1].usValueLen);
+      if(asn1_Check_SetTlv(&pTempBuffer[TEMP_BUFFER_OFFSET_ECPUBKEY], pubEccTemplate[1].usValueLen) == CK_FALSE)
+      {
+         break;
+      }
 
       // Check tag Sequence
       if (asn1_Check_tl(0x04) == CK_FALSE)

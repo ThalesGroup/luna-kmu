@@ -30,7 +30,7 @@
 
 #define ASN1_WORKING_BUFFER_SIZE    10240 // enough for all keys
 
-CK_CHAR           asn1_BuildBuffer[10240];
+CK_CHAR           asn1_BuildBuffer[ASN1_WORKING_BUFFER_SIZE];
 CK_ULONG          asn1_BuildBufferoffset;
 CK_ULONG          asn1_BuildBufferSize;
 
@@ -220,14 +220,22 @@ CK_ULONG asn1_BuildNullByte()
 /*
     FUNCTION:        void asn1_Check_SetTlv(CK_CHAR_PTR data, CK_ULONG uSize)
 */
-void asn1_Check_SetTlv(CK_CHAR_PTR data, CK_ULONG size)
+CK_BBOOL asn1_Check_SetTlv(CK_CHAR_PTR data, CK_ULONG size)
 {
    asn1_CheckBuffer = data;
    asn1_CheckBufferoffset = 0;
+
+   // Check Length vs buffer size
+   if (size > ASN1_WORKING_BUFFER_SIZE)
+   {
+      return CK_FALSE;
+   }
    asn1_CheckBufferSize = size;
    asn1_CheckLevel = 0;
    memset(asn1_CheckOffsetValue, 0, sizeof(asn1_CheckOffsetValue));
    memset(asn1_CheckLengthValue, 0, sizeof(asn1_CheckLengthValue));
+
+   return CK_TRUE;
 
 }
 
@@ -239,6 +247,7 @@ CK_BBOOL asn1_Check_t(CK_BYTE tag)
    CK_ULONG uSize;
    CK_BYTE  bTagLen;
    CK_ULONG uCurrentSize = 0;
+   CK_ULONG uCurrentOffset = 0;
    CK_BYTE  btest;
 
    do
@@ -251,22 +260,50 @@ CK_BBOOL asn1_Check_t(CK_BYTE tag)
       }
       uCurrentSize++;
 
+      // Check size versus max buffer length
+      uCurrentOffset = asn1_CheckBufferoffset + 1;
+      if (uCurrentOffset > asn1_CheckBufferSize)
+      {
+         break;
+      }
+
       // check Length
-      bTagLen = asn1_CheckBuffer[asn1_CheckBufferoffset + 1];
+      bTagLen = asn1_CheckBuffer[uCurrentOffset];
       if (bTagLen < LENGTH_128)
       {
+
+         // Check size versus max buffer length
+         if ((uCurrentOffset + 1) > asn1_CheckBufferSize)
+         {
+            break;
+         }
+
          // get the size
          uSize = (CK_ULONG)bTagLen;
          uCurrentSize++;
       }
       else if (bTagLen == LENGTH_TAG_ONE_BYTE)
       {
+
+         // Check size versus max buffer length
+         if ((uCurrentOffset + 2) > asn1_CheckBufferSize)
+         {
+            break;
+         }
+
          // get the size
          uSize = asn1_CheckBuffer[asn1_CheckBufferoffset + 2];
          uCurrentSize += 2;
       }
       else if (bTagLen == LENGTH_TAG_TWO_BYTE)
       {
+
+         // Check size versus max buffer length
+         if ((uCurrentOffset + 3) > asn1_CheckBufferSize)
+         {
+            break;
+         }
+
          // get the size
          uSize = (CK_ULONG)(asn1_CheckBuffer[asn1_CheckBufferoffset + 2] << 8) + asn1_CheckBuffer[asn1_CheckBufferoffset + 3];
          uCurrentSize += 3;
@@ -279,6 +316,12 @@ CK_BBOOL asn1_Check_t(CK_BYTE tag)
       // if tag string, check the null byte
       if (tag == TAG_BITSTRING)
       {
+         // Check size versus max buffer length
+         if ((uCurrentOffset + 1) > asn1_CheckBufferSize)
+         {
+            break;
+         }
+
          if (asn1_CheckBuffer[asn1_CheckBufferoffset + uCurrentSize] != 0x00)
          {
             break;
@@ -287,13 +330,20 @@ CK_BBOOL asn1_Check_t(CK_BYTE tag)
          uSize--;
       }
 
-      // if tag string, check the null byte
+      // if tag integer, check if negative or positive
       if (tag == TAG_INTEGER)
       {
-         // check value zero
+         // check value zero (extra zero to put number as positive)
          if (asn1_CheckBuffer[asn1_CheckBufferoffset + uCurrentSize] == 0x00)
          {
-            // check if next byte is greater than 128
+
+            // Check size versus max buffer length
+            if ((uCurrentOffset + 1) > asn1_CheckBufferSize)
+            {
+               break;
+            }
+
+            // check if next byte is greater than 128 (negative number)
             if (asn1_CheckBuffer[asn1_CheckBufferoffset + uCurrentSize + 1] > 0x80)
             {
                // if positive, increment value offset
@@ -306,6 +356,15 @@ CK_BBOOL asn1_Check_t(CK_BYTE tag)
 
       // Set offset to data
       asn1_CheckOffsetValue[asn1_CheckLevel] = asn1_CheckBufferoffset + uCurrentSize;
+
+
+      // Check size versus max buffer length
+      if ((asn1_CheckBufferoffset + uCurrentSize + uSize) > asn1_CheckBufferSize)
+      {
+         break;
+      }
+
+
       asn1_CheckLengthValue[asn1_CheckLevel] = uSize;
 
       return CK_TRUE;
