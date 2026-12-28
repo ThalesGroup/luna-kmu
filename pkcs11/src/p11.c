@@ -4008,6 +4008,9 @@ CK_BBOOL P11_EncryptData(P11_ENCRYPT_TEMPLATE* sEncryptTemplate, CK_CHAR_PTR * p
       retCode = P11Functions->C_Encrypt(hSession, sEncryptTemplate->sInputData, sEncryptTemplate->sInputDataLength, *pEncryptedData, pEncryptedDataLength);
       if (retCode != CKR_OK)
       {
+         // if error here, must release allocated memory
+         free(*pEncryptedData);
+
          break;
       }
 
@@ -4811,12 +4814,18 @@ CK_BBOOL P11_DigestKey(P11_HASH_MECH* sHash, CK_OBJECT_HANDLE  hKey)
        sEncMech.ckMechType = ckMechTypeEnc;
        sEncryptionTemplate.encryption_mech = &sEncMech;
 
-       P11_EncryptData(&sEncryptionTemplate, pKcvBuffer, &sSigbDataLengh);
+       bResult = P11_EncryptData(&sEncryptionTemplate, pKcvBuffer, &sSigbDataLengh);
 
-       // restore encrypt attribute
+       // always restore encrypt attribute
        if (bRestoreAttribute == CK_TRUE)
        {
           P11_SetAttributeBoolean(hKey, CKA_ENCRYPT, CK_FALSE);
+       }
+
+       // check if error happens during encryption
+       if (bResult == CK_FALSE)
+       {
+          break;
        }
 
        return CK_TRUE;
