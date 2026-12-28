@@ -1165,7 +1165,10 @@ CK_BBOOL pksc8_Check_PublicKeyInfoRSA(RSA_PUBLIC_KEY* sRsaPublicKey, CK_CHAR_PTR
    do
    {
       // init settlv
-      asn1_Check_SetTlv(data, size);
+      if(asn1_Check_SetTlv(data, size) == CK_FALSE)
+      {
+         break;
+      }
 
       // Check tag Sequence
       if (asn1_Check_tl(TAG_SEQUENCE) == CK_FALSE)
@@ -1296,6 +1299,13 @@ CK_BBOOL pksc8_Check_PublicKeyInfoRSA(RSA_PUBLIC_KEY* sRsaPublicKey, CK_CHAR_PTR
       {
          break;
       }
+
+      // check no other tlv after
+      if (asn1_Check_NoNextTlv() == CK_FALSE)
+      {
+         break;
+      }
+
       return CK_TRUE;
 
    } while (FALSE);
@@ -1312,7 +1322,10 @@ CK_BBOOL pksc8_Check_PublicKeyInfoEC(EC_PUBLIC_KEY* sECPublicKey, CK_CHAR_PTR da
    do
    {
       // init settlv
-      asn1_Check_SetTlv(data, size);
+      if (asn1_Check_SetTlv(data, size) == CK_FALSE)
+      {
+         break;
+      }
 
       // Check tag Sequence
       if (asn1_Check_tl(TAG_SEQUENCE) == CK_FALSE)
@@ -1409,6 +1422,12 @@ CK_BBOOL pksc8_Check_PublicKeyInfoEC(EC_PUBLIC_KEY* sECPublicKey, CK_CHAR_PTR da
          break;
       }
 
+      // check no other tlv after
+      if (asn1_Check_NoNextTlv() == CK_FALSE)
+      {
+         break;
+      }
+
       return CK_TRUE;
    } while (FALSE);
 
@@ -1423,7 +1442,10 @@ CK_BBOOL pksc8_Check_PublicKeyInfoDSA(DSA_PUBLIC_KEY* sDsaPublicKey, CK_CHAR_PTR
    do
    {
       // init settlv
-      asn1_Check_SetTlv(data, size);
+      if (asn1_Check_SetTlv(data, size) == CK_FALSE)
+      {
+         break;
+      }
 
       // Check tag Sequence
       if (asn1_Check_tl(TAG_SEQUENCE) == CK_FALSE)
@@ -1561,6 +1583,12 @@ CK_BBOOL pksc8_Check_PublicKeyInfoDSA(DSA_PUBLIC_KEY* sDsaPublicKey, CK_CHAR_PTR
          break;
       }
 
+      // check no other tlv after
+      if (asn1_Check_NoNextTlv() == CK_FALSE)
+      {
+         break;
+      }
+
       return CK_TRUE;
 
    } while (FALSE);
@@ -1577,7 +1605,10 @@ CK_BBOOL pksc8_Check_PublicKeyInfoDH(DH_PUBLIC_KEY* sDhPublicKey, CK_CHAR_PTR da
    do
    {
       // init settlv
-      asn1_Check_SetTlv(data, size);
+      if (asn1_Check_SetTlv(data, size) == CK_FALSE)
+      {
+         break;
+      }
 
       // Check tag Sequence
       if (asn1_Check_tl(TAG_SEQUENCE) == CK_FALSE)
@@ -1734,6 +1765,12 @@ CK_BBOOL pksc8_Check_PublicKeyInfoDH(DH_PUBLIC_KEY* sDhPublicKey, CK_CHAR_PTR da
          break;
       }
 
+      // check no other tlv after
+      if (asn1_Check_NoNextTlv() == CK_FALSE)
+      {
+         break;
+      }
+
       return CK_TRUE;
 
    } while (FALSE);
@@ -1749,7 +1786,10 @@ CK_BBOOL pksc8_Check_PublicKeyInfoMLDSA(ML_DSA_PUBLIC_KEY* sMlDsaPublicKey, CK_C
    do
    {
       // init settlv
-      asn1_Check_SetTlv(data, size);
+      if (asn1_Check_SetTlv(data, size) == CK_FALSE)
+      {
+         break;
+      }
 
       // Check tag Sequence
       if (asn1_Check_tl(TAG_SEQUENCE) == CK_FALSE)
@@ -1829,6 +1869,12 @@ CK_BBOOL pksc8_Check_PublicKeyInfoMLDSA(ML_DSA_PUBLIC_KEY* sMlDsaPublicKey, CK_C
          break;
       }
 
+      // check no other tlv after
+      if (asn1_Check_NoNextTlv() == CK_FALSE)
+      {
+         break;
+      }
+
       return CK_TRUE;
    } while (FALSE);
 
@@ -1844,7 +1890,10 @@ CK_BBOOL pksc8_Check_PublicKeyInfoMLKEM(ML_KEM_PUBLIC_KEY* sMlKemPublicKey, CK_C
    do
    {
       // init settlv
-      asn1_Check_SetTlv(data, size);
+      if (asn1_Check_SetTlv(data, size) == CK_FALSE)
+      {
+         break;
+      }
 
       // Check tag Sequence
       if (asn1_Check_tl(TAG_SEQUENCE) == CK_FALSE)
@@ -1924,6 +1973,12 @@ CK_BBOOL pksc8_Check_PublicKeyInfoMLKEM(ML_KEM_PUBLIC_KEY* sMlKemPublicKey, CK_C
          break;
       }
 
+      // check no other tlv after
+      if (asn1_Check_NoNextTlv() == CK_FALSE)
+      {
+         break;
+      }
+
       return CK_TRUE;
    } while (FALSE);
 
@@ -1939,7 +1994,10 @@ CK_BBOOL pksc8_Check_PublicKeyInfoLMS(LMS_PUBLIC_KEY* sMlKemPublicKey, CK_CHAR_P
    do
    {
       // init settlv
-      asn1_Check_SetTlv(data, size);
+      if (asn1_Check_SetTlv(data, size) == CK_FALSE)
+      {
+         break;
+      }
 
       // Check tag Sequence
       if (asn1_Check_tl(TAG_SEQUENCE) == CK_FALSE)
@@ -2014,6 +2072,12 @@ CK_BBOOL pksc8_Check_PublicKeyInfoLMS(LMS_PUBLIC_KEY* sMlKemPublicKey, CK_CHAR_P
          break;
       }
 
+      // check no other tlv after
+      if (asn1_Check_NoNextTlv() == CK_FALSE)
+      {
+         break;
+      }
+
       return CK_TRUE;
    } while (FALSE);
 
@@ -2030,7 +2094,10 @@ CK_BBOOL pkcs8_Check_EncryptedPrivateKeyInfoPbe(P11_PBE_ENC_PARAMS* sPbe, CK_CHA
    do
    {
       // init settlv
-      asn1_Check_SetTlv(data, size);
+      if (asn1_Check_SetTlv(data, size) == CK_FALSE)
+      {
+         break;
+      }
 
       // Check tag Sequence
       if (asn1_Check_tl(TAG_SEQUENCE) == CK_FALSE)

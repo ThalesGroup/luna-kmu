@@ -1276,7 +1276,11 @@ CK_BBOOL P11_QueryBuildPbeMech(const char* algoName, const char* password,
 
    if ((saltHex == NULL) || (saltHex[0] == 0))
    {
-      P11_GenerateRandom((CK_BYTE_PTR)pMech->pbe_param.pbkdf2.sSalt, PBFKD2_SALT_LENGTH);
+      if (P11_GenerateRandom((CK_BYTE_PTR)pMech->pbe_param.pbkdf2.sSalt, PBFKD2_SALT_LENGTH) == CK_FALSE)
+      {
+         // error if random generator fails
+         return CK_FALSE;
+      }
       pMech->pbe_param.pbkdf2.pbfkd2_param.pSaltSourceData = (CK_BYTE_PTR)pMech->pbe_param.pbkdf2.sSalt;
       pMech->pbe_param.pbkdf2.pbfkd2_param.ulSaltSourceDataLen = PBFKD2_SALT_LENGTH;
    }
@@ -1297,7 +1301,11 @@ CK_BBOOL P11_QueryBuildPbeMech(const char* algoName, const char* password,
 
    if ((ivHex == NULL) || (ivHex[0] == 0))
    {
-      P11_GenerateRandom((CK_BYTE_PTR)pMech->pbe_param.pbkdf2.sIV, pMech->pbe_param.ulIvLen);
+      if (P11_GenerateRandom((CK_BYTE_PTR)pMech->pbe_param.pbkdf2.sIV, pMech->pbe_param.ulIvLen) == CK_FALSE)
+      {
+         // error if random generator fails
+         return CK_FALSE;
+      }
       pMech->pbe_param.pIv = (CK_CHAR_PTR)pMech->pbe_param.pbkdf2.sIV;
    }
    else

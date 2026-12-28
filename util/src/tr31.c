@@ -319,6 +319,8 @@ CK_OBJECT_HANDLE TR31_DeriveKeyMac(CK_OBJECT_HANDLE hWrappingKey)
    P11_ENCRYPT_TEMPLATE    sEncryptionTemplate = { 0 };
    P11_UNWRAPTEMPLATE      sUnWrapTemplate = { 0 };
    CK_OBJECT_HANDLE        hMacKey;
+   CK_BBOOL                bResult = CK_FALSE;
+
    do
    {
       cKeyType = P11_GetKeyType(hWrappingKey);
@@ -358,17 +360,20 @@ CK_OBJECT_HANDLE TR31_DeriveKeyMac(CK_OBJECT_HANDLE hWrappingKey)
       sSignMech.ckMechType = CKM_AES_CMAC;
       sSignatureTemplate.sign_mech = &sSignMech;
 
+      // perform signature of part 1
       if (P11_SignData(&sSignatureTemplate, &pKeypart1, &sSigbDataLengh) == FALSE)
       {
          break;
       }
 
+      // perform signature of part 2 if required
       if (lKeyLength != AES_128_KEY_LENGTH)
       {
          sSignatureTemplate.sInputData = sInputPart2;
          sSignatureTemplate.sInputDataLength = TR31_DERIVATION_DATA_LENGTH;
          if (P11_SignData(&sSignatureTemplate, &pKeypart2, &sSigbDataLengh) == FALSE)
          {
+            // stop if error
             break;
          }
       }
@@ -381,7 +386,11 @@ CK_OBJECT_HANDLE TR31_DeriveKeyMac(CK_OBJECT_HANDLE hWrappingKey)
       sEncryptionTemplate.sInputDataLength = lKeyLength;
       sEncryptionMech.ckMechType = CKM_AES_KWP;
       sEncryptionTemplate.encryption_mech = &sEncryptionMech;
-      P11_EncryptData(&sEncryptionTemplate, &sWrapKey, &sWrapKeyLength);
+      if (P11_EncryptData(&sEncryptionTemplate, &sWrapKey, &sWrapKeyLength) == FALSE)
+      {
+         // stop if error
+         break;
+      }
 
       // clear the key buffer
       memset(key, 0, sizeof(key));
@@ -404,10 +413,17 @@ CK_OBJECT_HANDLE TR31_DeriveKeyMac(CK_OBJECT_HANDLE hWrappingKey)
       sUnWrapTemplate.wrapmech = &sEncryptionMech;
       
       // import wrapped derived key
-      P11_UnwrapPrivateSecretKey(&sUnWrapTemplate, sWrapKey, sWrapKeyLength, &hMacKey);
+      bResult = P11_UnwrapPrivateSecretKey(&sUnWrapTemplate, sWrapKey, sWrapKeyLength, &hMacKey);
 
-      // release the buffer
+      // always release the buffer allocated in P11_EncryptData
       free(sWrapKey);
+
+      // check if error during unwrap
+      if (bResult == FALSE)
+      {
+         // stop if error
+         break;
+      }
 
       return hMacKey;
 
@@ -440,6 +456,8 @@ CK_OBJECT_HANDLE TR31_DeriveKeyEnc(CK_OBJECT_HANDLE hWrappingKey)
    P11_ENCRYPT_TEMPLATE    sEncryptionTemplate = { 0 };
    P11_UNWRAPTEMPLATE      sUnWrapTemplate = { 0 };
    CK_OBJECT_HANDLE        hEncKey;
+   CK_BBOOL                bResult = CK_FALSE;
+
    do
    {
       cKeyType = P11_GetKeyType(hWrappingKey);
@@ -479,7 +497,7 @@ CK_OBJECT_HANDLE TR31_DeriveKeyEnc(CK_OBJECT_HANDLE hWrappingKey)
       sSignMech.ckMechType = CKM_AES_CMAC;
       sSignatureTemplate.sign_mech = &sSignMech;
 
-      if (P11_SignData(&sSignatureTemplate, &pKeypart1, &sSigbDataLengh) == FALSE)
+      if (P11_SignData(&sSignatureTemplate, &pKeypart1, &sSigbDataLengh) == CK_FALSE)
       {
          break;
       }
@@ -488,7 +506,7 @@ CK_OBJECT_HANDLE TR31_DeriveKeyEnc(CK_OBJECT_HANDLE hWrappingKey)
       {
          sSignatureTemplate.sInputData = sInputPart2;
          sSignatureTemplate.sInputDataLength = TR31_DERIVATION_DATA_LENGTH;
-         if (P11_SignData(&sSignatureTemplate, &pKeypart2, &sSigbDataLengh) == FALSE)
+         if (P11_SignData(&sSignatureTemplate, &pKeypart2, &sSigbDataLengh) == CK_FALSE)
          {
             break;
          }
@@ -527,13 +545,17 @@ CK_OBJECT_HANDLE TR31_DeriveKeyEnc(CK_OBJECT_HANDLE hWrappingKey)
       sUnWrapTemplate.wrapmech = &sEncryptionMech;
 
       // import wrapped derived key
-      if(P11_UnwrapPrivateSecretKey(&sUnWrapTemplate, sWrapKey, sWrapKeyLength, &hEncKey) == CK_FALSE)
+      bResult = P11_UnwrapPrivateSecretKey(&sUnWrapTemplate, sWrapKey, sWrapKeyLength, &hEncKey);
+
+      // always release the buffer allocated in P11_EncryptData
+      free(sWrapKey);
+
+      // check if error during unwrap
+      if (bResult == FALSE)
       {
+         // stop if error
          break;
       }
-
-      // release the buffer
-      free(sWrapKey);
 
       return hEncKey;
 
@@ -589,7 +611,7 @@ CK_BBOOL TR31_VerifyMAC(CK_OBJECT_HANDLE hMacKey, CK_CHAR_PTR pHeader, CK_ULONG 
       // free memory
       free(sSigbData);
 
-      // return true if comprisaon matches
+      // return true if comparison matches
       if (bResult == 0)
       {
          return CK_TRUE;
@@ -655,12 +677,12 @@ CK_BBOOL TR31_DecryptKey(CK_OBJECT_HANDLE hEncKey, CK_CHAR_PTR pEncryptedKey, CK
 */
 CK_BBOOL TR31_ImportKey(P11_UNWRAPTEMPLATE* sUnWrapTemplate, CK_BYTE bKeyType, CK_CHAR_PTR pKey, CK_ULONG uKeyLength, CK_OBJECT_HANDLE* hKey)
 {
-
    P11_ENCRYPT_TEMPLATE    sEncryptionTemplate = { 0 };
    P11_ENCRYPTION_MECH     sEncryptionMech;
    CK_CHAR_PTR             sWrapKey = NULL;
    CK_ULONG                sWrapKeyLength = 0;
    CK_ULONG                sKeyLength = 0;
+   CK_BBOOL                bResult = CK_FALSE;
 
    do
    {
@@ -711,13 +733,16 @@ CK_BBOOL TR31_ImportKey(P11_UNWRAPTEMPLATE* sUnWrapTemplate, CK_BYTE bKeyType, C
       sUnWrapTemplate->wrapmech = &sEncryptionMech;
 
       // import wrapped key
-      if (P11_UnwrapPrivateSecretKey(sUnWrapTemplate, sWrapKey, sWrapKeyLength, hKey) == CK_FALSE)
+      bResult = P11_UnwrapPrivateSecretKey(sUnWrapTemplate, sWrapKey, sWrapKeyLength, hKey);
+
+      // release buffer in P11_EncryptData
+      free(sWrapKey);
+
+      // check if error during unwrap
+      if (bResult == CK_FALSE)
       {
          break;
       }
-
-      // release buffer
-      free(sWrapKey);
 
       return CK_TRUE;
    } while (FALSE);

@@ -1634,7 +1634,7 @@ CK_BBOOL P11_GetDsaPublicKey(CK_OBJECT_HANDLE Handle,DSA_PUBLIC_KEY* dsapublicke
       }
 
       // get base
-      dsapublickey->sDomain.sBase = &pTempBuffer[TEMP_BUFFER_OFFSET_PRIME];
+      dsapublickey->sDomain.sBase = &pTempBuffer[TEMP_BUFFER_OFFSET_BASE];
       dsapublickey->sDomain.uBaseLength = pubDSATemplate[1].usValueLen;
 
       // get prime
@@ -1817,7 +1817,10 @@ CK_BBOOL P11_GetEccPublicKey(CK_OBJECT_HANDLE Handle, EC_PUBLIC_KEY* eccpublicke
 
       // public point is encapuslated in tag 0x04, why ????
       // remove this TLV and get the key in uncompressed format
-      asn1_Check_SetTlv(&pTempBuffer[TEMP_BUFFER_OFFSET_ECPUBKEY], pubEccTemplate[1].usValueLen);
+      if(asn1_Check_SetTlv(&pTempBuffer[TEMP_BUFFER_OFFSET_ECPUBKEY], pubEccTemplate[1].usValueLen) == CK_FALSE)
+      {
+         break;
+      }
 
       // Check tag Sequence
       if (asn1_Check_tl(0x04) == CK_FALSE)
@@ -4008,6 +4011,10 @@ CK_BBOOL P11_EncryptData(P11_ENCRYPT_TEMPLATE* sEncryptTemplate, CK_CHAR_PTR * p
       retCode = P11Functions->C_Encrypt(hSession, sEncryptTemplate->sInputData, sEncryptTemplate->sInputDataLength, *pEncryptedData, pEncryptedDataLength);
       if (retCode != CKR_OK)
       {
+         // if error here, must release allocated memory
+         free(*pEncryptedData);
+         *pEncryptedData = NULL;
+
          break;
       }
 
@@ -4069,6 +4076,7 @@ CK_BBOOL P11_DecryptData(P11_ENCRYPT_TEMPLATE* sEncryptTemplate, CK_CHAR_PTR* pD
       {
          // if error here, must release allocated memory
          free(*pDecryptedData);
+         *pDecryptedData = NULL;
 
          printf("C_Decrypt error code : %s \n", P11Util_DisplayErrorName(retCode));
          break;
@@ -4250,6 +4258,7 @@ CK_BBOOL P11_SignData(P11_SIGNATURE_TEMPLATE* sSignTemplate, CK_CHAR_PTR* pSigna
          if (bIsAllocate == CK_TRUE)
          {
             free(*pSignauture);
+            *pSignauture = NULL;
          }
          break;
       }
@@ -4811,12 +4820,18 @@ CK_BBOOL P11_DigestKey(P11_HASH_MECH* sHash, CK_OBJECT_HANDLE  hKey)
        sEncMech.ckMechType = ckMechTypeEnc;
        sEncryptionTemplate.encryption_mech = &sEncMech;
 
-       P11_EncryptData(&sEncryptionTemplate, pKcvBuffer, &sSigbDataLengh);
+       bResult = P11_EncryptData(&sEncryptionTemplate, pKcvBuffer, &sSigbDataLengh);
 
-       // restore encrypt attribute
+       // always restore encrypt attribute
        if (bRestoreAttribute == CK_TRUE)
        {
           P11_SetAttributeBoolean(hKey, CKA_ENCRYPT, CK_FALSE);
+       }
+
+       // check if error happens during encryption
+       if (bResult == CK_FALSE)
+       {
+          break;
        }
 
        return CK_TRUE;

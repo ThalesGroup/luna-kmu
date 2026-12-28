@@ -2867,35 +2867,38 @@ CK_BBOOL cmd_GenerateSecretKeyWithComponent(P11_KEYGENTEMPLATE* sKeyGenTemplate,
       for (sLoop = 1; sLoop <= sCompomentNumber; sLoop++)
       {
          // generate compoment X value with random from HSM
-         P11_GenerateRandom(pbCompoment, sKeyLength);
-
-         // if des key, compute parity bit, checked by hsm when unwrapping the key
-         if (sKeyGenTemplate->skeyType != CKK_AES)
+         if (P11_GenerateRandom(pbCompoment, sKeyLength) == CK_TRUE)
          {
-            str_ByteArrayComputeParityBit(pbCompoment, sKeyLength);
+            // go the loop only if random was generated
+
+            // if des key, compute parity bit, checked by hsm when unwrapping the key
+            if (sKeyGenTemplate->skeyType != CKK_AES)
+            {
+               str_ByteArrayComputeParityBit(pbCompoment, sKeyLength);
+            }
+
+            // Xor the key with component
+            str_ByteArrayXOR(pbKey, pbCompoment, sKeyLength);
+
+            // print compoment value
+            printf("Clear component %i : ", sLoop);
+            str_DisplayByteArraytoStringWithSpace(pbCompoment, sKeyLength, 2);
+
+            // load key compoment in the HSM as session key (only needed to compute KCV)
+            sKeyTemplate.sClass = sKeyGenTemplate->sClass;
+            sKeyTemplate.skeyType = sKeyGenTemplate->skeyType;
+            //sKeyTemplate.skeySize = sKeyGenTemplate->skeySize;
+            sKeyTemplate.pKeyLabel = "";
+            sKeyTemplate.bCKA_Sign = CK_TRUE;
+            sKeyTemplate.bCKA_Verify = CK_TRUE;
+            sKeyTemplate.bCKA_Encrypt = CK_TRUE;
+            sKeyTemplate.bCKA_Decrypt = CK_TRUE;
+            sKeyTemplate.bCKA_Token = CK_FALSE;
+            sKeyTemplate.bCKA_Sensitive = CK_TRUE;
+            sKeyTemplate.bCKA_Private = CK_TRUE;
+            sKeyTemplate.hWrappingKey = hWrapKey;
+            hKey = P11_ImportClearSymetricKey(&sKeyTemplate, pbCompoment, sKeyLength);
          }
-
-         // Xor the key with component
-         str_ByteArrayXOR(pbKey, pbCompoment, sKeyLength);
-
-         // print compoment value
-         printf("Clear component %i : ", sLoop);
-         str_DisplayByteArraytoStringWithSpace(pbCompoment, sKeyLength, 2);
-
-         // load key compoment in the HSM as session key (only needed to compute KCV)
-         sKeyTemplate.sClass = sKeyGenTemplate->sClass;
-         sKeyTemplate.skeyType = sKeyGenTemplate->skeyType;
-         //sKeyTemplate.skeySize = sKeyGenTemplate->skeySize;
-         sKeyTemplate.pKeyLabel = "";
-         sKeyTemplate.bCKA_Sign = CK_TRUE;
-         sKeyTemplate.bCKA_Verify = CK_TRUE;
-         sKeyTemplate.bCKA_Encrypt = CK_TRUE;
-         sKeyTemplate.bCKA_Decrypt = CK_TRUE;
-         sKeyTemplate.bCKA_Token = CK_FALSE;
-         sKeyTemplate.bCKA_Sensitive = CK_TRUE;
-         sKeyTemplate.bCKA_Private = CK_TRUE;
-         sKeyTemplate.hWrappingKey = hWrapKey;
-         hKey = P11_ImportClearSymetricKey(&sKeyTemplate, pbCompoment, sKeyLength);
 
          // stop loop if error
          if (hKey == 0)
