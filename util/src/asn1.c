@@ -225,6 +225,12 @@ CK_BBOOL asn1_Check_SetTlv(CK_CHAR_PTR data, CK_ULONG size)
    asn1_CheckBuffer = data;
    asn1_CheckBufferoffset = 0;
 
+   // check buffer size is not 0
+   if (size == 0)
+   {
+      return CK_FALSE;
+   }
+
    // Check Length vs buffer size
    if (size > ASN1_WORKING_BUFFER_SIZE)
    {
@@ -262,7 +268,7 @@ CK_BBOOL asn1_Check_t(CK_BYTE tag)
 
       // Check size versus max buffer length
       uCurrentOffset = asn1_CheckBufferoffset + 1;
-      if (uCurrentOffset > asn1_CheckBufferSize)
+      if (uCurrentOffset >= asn1_CheckBufferSize)
       {
          break;
       }
