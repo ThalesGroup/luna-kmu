@@ -4010,6 +4010,7 @@ CK_BBOOL P11_EncryptData(P11_ENCRYPT_TEMPLATE* sEncryptTemplate, CK_CHAR_PTR * p
       {
          // if error here, must release allocated memory
          free(*pEncryptedData);
+         *pEncryptedData = NULL;
 
          break;
       }
@@ -4072,6 +4073,7 @@ CK_BBOOL P11_DecryptData(P11_ENCRYPT_TEMPLATE* sEncryptTemplate, CK_CHAR_PTR* pD
       {
          // if error here, must release allocated memory
          free(*pDecryptedData);
+         *pDecryptedData = NULL;
 
          printf("C_Decrypt error code : %s \n", P11Util_DisplayErrorName(retCode));
          break;
@@ -4253,6 +4255,7 @@ CK_BBOOL P11_SignData(P11_SIGNATURE_TEMPLATE* sSignTemplate, CK_CHAR_PTR* pSigna
          if (bIsAllocate == CK_TRUE)
          {
             free(*pSignauture);
+            *pSignauture = NULL;
          }
          break;
       }
