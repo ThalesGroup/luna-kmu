@@ -45,6 +45,9 @@ KMU supports the Luna HSM "Crypto User" role, with both password and PED authent
 
 KMU is available as a console (`kmu.exe` on Windows, `kmu` on Linux) and a desktop GUI (`kmu-gui.exe`, Windows only). The console might be scriptable from a command line and supports auto completion for command and parameters.
 
+Note: KMU allowing some crypto operations (ie : encryption, decryption, signature, key wrap, key unwrap) using fixed parameters, such as a fixed IV for AES encryption. The main purpose is to debugging cryptography. 
+- All fonctions may be filled with random parameters with console or GUI by users if required. 
+
 ## Requirements
 - Base OS:
   - Windows-10 or later.
