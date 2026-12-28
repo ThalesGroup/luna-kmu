@@ -1610,7 +1610,11 @@ P11_ENCRYPTION_MECH* cmdarg_GetPBEMecansim()
          sSalt = cmdarg_ArgGetSalt();
          if (sSalt == NULL)
          {
-            P11_GenerateRandom((CK_BYTE_PTR)&sCustomEncryption_mech.pbe_param.pbkdf2.sSalt[0], sizeof(sCustomEncryption_mech.pbe_param.pbkdf2.sSalt));
+            if (P11_GenerateRandom((CK_BYTE_PTR)&sCustomEncryption_mech.pbe_param.pbkdf2.sSalt[0], sizeof(sCustomEncryption_mech.pbe_param.pbkdf2.sSalt)) == CK_FALSE)
+            {
+               // stop if random generation fails
+               break;
+            }
             sCustomEncryption_mech.pbe_param.pbkdf2.pbfkd2_param.pSaltSourceData = (CK_BYTE_PTR)&sCustomEncryption_mech.pbe_param.pbkdf2.sSalt;
             sCustomEncryption_mech.pbe_param.pbkdf2.pbfkd2_param.ulSaltSourceDataLen = PBFKD2_SALT_LENGTH;
          }
@@ -1639,7 +1643,11 @@ P11_ENCRYPTION_MECH* cmdarg_GetPBEMecansim()
          {
             // generate random sIV
             sIV = (CK_BYTE_PTR)&sCustomEncryption_mech.pbe_param.pbkdf2.sIV[0];
-            P11_GenerateRandom(sIV, DefaultEncryption_mech->pbe_param.ulIvLen);
+            if (P11_GenerateRandom(sIV, DefaultEncryption_mech->pbe_param.ulIvLen) == CK_FALSE)
+            {
+               // stop if random generation fails
+               break;
+            }
             // Set the sIV to the pointer
             sCustomEncryption_mech.pbe_param.pIv = (CK_BYTE_PTR)&sCustomEncryption_mech.pbe_param.pbkdf2.sIV;
          }
