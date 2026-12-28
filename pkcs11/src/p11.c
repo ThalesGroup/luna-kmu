@@ -1634,7 +1634,7 @@ CK_BBOOL P11_GetDsaPublicKey(CK_OBJECT_HANDLE Handle,DSA_PUBLIC_KEY* dsapublicke
       }
 
       // get base
-      dsapublickey->sDomain.sBase = &pTempBuffer[TEMP_BUFFER_OFFSET_PRIME];
+      dsapublickey->sDomain.sBase = &pTempBuffer[TEMP_BUFFER_OFFSET_BASE];
       dsapublickey->sDomain.uBaseLength = pubDSATemplate[1].usValueLen;
 
       // get prime
