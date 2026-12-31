@@ -1167,7 +1167,7 @@ CK_BBOOL cmd_kmu_import(CK_BBOOL bIsConsole)
          if (FileFormat != FILE_FORMAT_TR31)
          {
             // get wrap algo
-            if ((sUnwrapTemplate.wrapmech = cmdarg_GetEncryptionMecansim(ARG_TYPE_UNWRAP_ALGO)) == NULL)
+            if ((sUnwrapTemplate.wrapmech = cmdarg_GetEncryptionMecansim(ARG_TYPE_UNWRAP_ALGO, CK_FALSE)) == NULL)
             {
                printf("wrong or missing argument : -algo \n");
                break;
@@ -1280,7 +1280,7 @@ CK_BBOOL cmd_kmu_export(CK_BBOOL bIsConsole)
          else
          {
             // get wrap algo
-            sExportTemplate.wrap_key_mech = cmdarg_GetEncryptionMecansim(ARG_TYPE_WRAP_ALGO);
+            sExportTemplate.wrap_key_mech = cmdarg_GetEncryptionMecansim(ARG_TYPE_WRAP_ALGO, CK_TRUE);
             if (sExportTemplate.wrap_key_mech == NULL)
             {
                printf("wrong or missing argument : -algo \n");
@@ -1327,7 +1327,7 @@ CK_BBOOL cmd_kmu_export(CK_BBOOL bIsConsole)
          }
 
          // get wrap algo
-         sExportTemplate.wrap_key_mech = cmdarg_GetEncryptionMecansim(ARG_TYPE_WRAP_ALGO);
+         sExportTemplate.wrap_key_mech = cmdarg_GetEncryptionMecansim(ARG_TYPE_WRAP_ALGO, CK_TRUE);
          if (sExportTemplate.wrap_key_mech == NULL)
          {
             printf("wrong or missing argument : -algo \n");
@@ -1374,6 +1374,31 @@ CK_BBOOL cmd_kmu_export(CK_BBOOL bIsConsole)
    } while (FALSE);
 
    return CK_FALSE;
+}
+
+/*
+    FUNCTION:        static void cmd_DisplayGeneratedIV(P11_ENCRYPTION_MECH* sMech)
+    Display the IV if it was not given by the user. Without it the data cannot be decrypted
+*/
+static void cmd_DisplayGeneratedIV(P11_ENCRYPTION_MECH* sMech)
+{
+   CK_CHAR_PTR pIv = NULL;
+   CK_ULONG    uIvLength = 0;
+
+   if ((sMech->bAutoIv != CK_TRUE) && (sMech->bHsmIv != CK_TRUE))
+   {
+      return;
+   }
+
+   if (P11_GetMechIv(sMech, &pIv, &uIvLength) == CK_TRUE)
+   {
+      if ((sMech->bHsmIv == CK_TRUE) && (sMech->bAutoIv != CK_TRUE))
+      {
+         printf("The HSM did not use the IV given in -iv, it generated another one.\n");
+      }
+      str_DisplayByteArraytoString("Generated IV : ", pIv, (CK_LONG)uIvLength);
+      printf("Keep this IV, it is required in -iv to decrypt.\n");
+   }
 }
 
 /*
@@ -1432,7 +1457,7 @@ CK_BBOOL    cmd_kmu_encrypt(CK_BBOOL bIsConsole)
       }
 
       // get algo
-      if ((sEncryptTemplate.encryption_mech = cmdarg_GetEncryptionMecansim(ARG_TYPE_ALGO)) == NULL)
+      if ((sEncryptTemplate.encryption_mech = cmdarg_GetEncryptionMecansim(ARG_TYPE_ALGO, CK_TRUE)) == NULL)
       {
          printf("wrong or missing argument : -algo \n");
          break;
@@ -1489,6 +1514,7 @@ CK_BBOOL    cmd_kmu_encrypt(CK_BBOOL bIsConsole)
       {
          printf("\n");
          printf("Encrypt successfull: %i bytes written in file : %s \n", uWrittenSize, sOutputFilePath);
+         cmd_DisplayGeneratedIV(sEncryptTemplate.encryption_mech);
          return CK_TRUE;
       }
 
@@ -1553,9 +1579,10 @@ CK_BBOOL    cmd_kmu_decrypt(CK_BBOOL bIsConsole)
       }
 
       // get wrap algo
-      if ((sDecryptTemplate.encryption_mech = cmdarg_GetEncryptionMecansim(ARG_TYPE_ALGO)) == NULL)
+      if ((sDecryptTemplate.encryption_mech = cmdarg_GetEncryptionMecansim(ARG_TYPE_ALGO, CK_FALSE)) == NULL)
       {
          printf("wrong or missing argument : -algo \n");
+         break;
       }
 
       // get input file path
@@ -2323,6 +2350,10 @@ CK_BBOOL cmd_WrapPrivateSecretkey(P11_WRAPTEMPLATE *  sWrapTemplate, CK_CHAR_PTR
                bResult = CK_TRUE;
                printf("\n");
                printf("Export : Key (handle=%i) successfully wrapped with key (handle=%i).\n%i bytes written in file : %s \n", sWrapTemplate->hKeyToExport, sWrapTemplate->hWrappingKey, writtenSize, sFilePath);
+               if (sWrapTemplate->bPbe != CK_TRUE)
+               {
+                  cmd_DisplayGeneratedIV(sWrapTemplate->wrap_key_mech);
+               }
             }
             else
             {
@@ -2707,6 +2738,12 @@ CK_BBOOL cmd_ExportPublickey(P11_WRAPTEMPLATE* sExportTemplate, CK_CHAR_PTR sFil
       return CK_FALSE;
    }
 
+   if (asn1_Build_IsOk() != CK_TRUE)
+   {
+      printf("Error: public key is too long\n");
+      return CK_FALSE;
+   }
+
    // if format is text, convert to string
    if (FileFormat == FILE_FORMAT_TEXT)
    {
@@ -2827,7 +2864,7 @@ CK_BBOOL cmd_GenerateSecretKeyWithComponent(P11_KEYGENTEMPLATE* sKeyGenTemplate,
    P11_UNWRAPTEMPLATE sKeyTemplate = {0};
    CK_OBJECT_HANDLE  hWrapKey = 0;
    CK_OBJECT_HANDLE  hKey = 0;
-   CK_BYTE_PTR pKcvBuffer;
+   CK_BYTE_PTR pKcvBuffer = NULL;
    CK_BBOOL bError = CK_FALSE;
 
    printf("This command generates key as several compoments and subject to security issues.\n");
@@ -2916,6 +2953,7 @@ CK_BBOOL cmd_GenerateSecretKeyWithComponent(P11_KEYGENTEMPLATE* sKeyGenTemplate,
 
                // free kcv buffer
                free(pKcvBuffer);
+               pKcvBuffer = NULL;
             }
             else
             {
@@ -3019,7 +3057,7 @@ CK_BBOOL cmd_ImportSecretKeyWithComponent(P11_UNWRAPTEMPLATE* sImportTemplate, C
    P11_UNWRAPTEMPLATE sKeyCompTemplate = { 0 };
    CK_OBJECT_HANDLE  hWrapKey = 0;
    CK_OBJECT_HANDLE  hKey = 0;
-   CK_BYTE_PTR pKcvBuffer;
+   CK_BYTE_PTR pKcvBuffer = NULL;
    CK_BBOOL bError = CK_FALSE;
    CK_ULONG uLength;
 
@@ -3127,6 +3165,7 @@ CK_BBOOL cmd_ImportSecretKeyWithComponent(P11_UNWRAPTEMPLATE* sImportTemplate, C
 
                // free kcv buffer
                free(pKcvBuffer);
+               pKcvBuffer = NULL;
             }
             else
             {

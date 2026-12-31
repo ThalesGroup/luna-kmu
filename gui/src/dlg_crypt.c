@@ -83,6 +83,8 @@ static BOOL s_bDone = FALSE;
 static CK_BBOOL s_bDecrypt = CK_FALSE;
 static P11_ENCRYPTION_MECH s_mech;
 static CK_BYTE s_ivBuf[32];
+static char s_szRandomIv[(AES_IV_LENGTH * 2) + 1];  /* set by the Random button */
+static char s_szUsedIv[(AES_IV_LENGTH * 2) + 1];    /* last generated IV used to encrypt */
 static CK_BYTE s_aadBuf[256];
 
 static void DlgCrypt_SetStatus(const char* sText)
@@ -289,6 +291,7 @@ static void DlgCrypt_GenerateIv(void)
       _snprintf(&szHex[uLoop * 2], 3, "%02X", iv[uLoop]);
    }
    SetWindowTextA(s_hIv, szHex);
+   strncpy(s_szRandomIv, szHex, sizeof(s_szRandomIv) - 1);
    DlgCrypt_SetStatus("Random IV generated. Keep a copy: the same IV is needed to decrypt.");
 }
 
@@ -323,6 +326,32 @@ static BOOL DlgCrypt_PickFile(BOOL bSave, char* szPath, unsigned int pathSize)
    ofn.Flags |= OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
    ofn.lpstrTitle = "Input file";
    return (GetOpenFileNameA(&ofn) != FALSE) ? TRUE : FALSE;
+}
+
+/* Show the IV used. If it was generated, it is remembered so that it is never used for another encryption. */
+static CK_BBOOL DlgCrypt_ShowUsedIv(void)
+{
+   CK_CHAR_PTR pIv = NULL;
+   CK_ULONG uLen = 0;
+   CK_ULONG uLoop;
+   char szHex[(AES_IV_LENGTH * 2) + 1];
+
+   if ((s_mech.bAutoIv != CK_TRUE) && (s_mech.bHsmIv != CK_TRUE))
+   {
+      return CK_FALSE;
+   }
+   if ((P11_GetMechIv(&s_mech, &pIv, &uLen) != CK_TRUE) || (uLen > AES_IV_LENGTH))
+   {
+      return CK_FALSE;
+   }
+   memset(szHex, 0, sizeof(szHex));
+   for (uLoop = 0; uLoop < uLen; uLoop++)
+   {
+      _snprintf(&szHex[uLoop * 2], 3, "%02X", (unsigned char)pIv[uLoop]);
+   }
+   SetWindowTextA(s_hIv, szHex);
+   strcpy(s_szUsedIv, szHex);
+   return CK_TRUE;
 }
 
 static void DlgCrypt_DoCrypt(void)
@@ -381,6 +410,11 @@ static void DlgCrypt_DoCrypt(void)
    }
    pHash = DlgCrypt_ComboName(s_hHash);
    GetWindowTextA(s_hIv, szIv, sizeof(szIv));
+   if ((s_bDecrypt == CK_FALSE) && (szIv[0] != 0) && (strcmp(szIv, s_szUsedIv) == 0))
+   {
+      /* This generated IV was already used, get a new one. */
+      szIv[0] = 0;
+   }
    GetWindowTextA(s_hAad, szAad, sizeof(szAad));
    GetWindowTextA(s_hTag, szTag, sizeof(szTag));
    if (szTag[0] != 0)
@@ -388,7 +422,7 @@ static void DlgCrypt_DoCrypt(void)
       tagBits = (CK_ULONG)strtoul(szTag, NULL, 10);
    }
 
-   if (P11_QueryBuildWrapMech(pAlgo, KEY_TYPE_ENCRYPT, szIv, szAad, tagBits, pHash,
+   if (P11_QueryBuildWrapMech(pAlgo, KEY_TYPE_ENCRYPT, s_bDecrypt, szIv, szAad, tagBits, pHash,
       &s_mech, s_ivBuf, sizeof(s_ivBuf), s_aadBuf, sizeof(s_aadBuf),
       szErr, sizeof(szErr)) != CK_TRUE)
    {
@@ -409,6 +443,18 @@ static void DlgCrypt_DoCrypt(void)
    _snprintf(szStatus, sizeof(szStatus) - 1, "%s handle %lu. %lu bytes written to %s",
       (s_bDecrypt == CK_TRUE) ? "Decrypted with" : "Encrypted with",
       (unsigned long)hKey, (unsigned long)uWritten, szOut);
+   if (s_bDecrypt == CK_FALSE)
+   {
+      if (DlgCrypt_ShowUsedIv() == CK_TRUE)
+      {
+         _snprintf(szStatus, sizeof(szStatus) - 1, "Encrypted, %lu bytes written. Keep the IV shown above: it is needed to decrypt.",
+            (unsigned long)uWritten);
+      }
+      else if ((szIv[0] != 0) && (strcmp(szIv, s_szRandomIv) == 0))
+      {
+         strcpy(s_szUsedIv, s_szRandomIv);
+      }
+   }
    DlgCrypt_SetStatus(szStatus);
 }
 
@@ -583,7 +629,9 @@ static LRESULT CALLBACK DlgCrypt_WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LP
          }
          GUI_ThemeMarkStatus(s_hStatus);
          DlgCrypt_UpdateFields();
-         DlgCrypt_SetStatus("Handle, or label and/or CKA_ID. Leave IV empty to use the default.");
+         DlgCrypt_SetStatus((s_bDecrypt == CK_TRUE) ?
+            "Handle, or label and/or CKA_ID. Enter the IV that was used to encrypt." :
+            "Handle, or label and/or CKA_ID. Leave IV empty to generate a random one.");
       }
       return 0;
 

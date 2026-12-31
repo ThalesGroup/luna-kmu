@@ -45,8 +45,9 @@ KMU supports the Luna HSM "Crypto User" role, with both password and PED authent
 
 KMU is available as a console (`kmu.exe` on Windows, `kmu` on Linux) and a desktop GUI (`kmu-gui.exe`, Windows only). The console might be scriptable from a command line and supports auto completion for command and parameters.
 
-Note: KMU allowing some crypto operations (ie : encryption, decryption, signature, key wrap, key unwrap) using fixed parameters, such as a fixed IV for AES encryption. The main purpose is to debugging cryptography. 
-- All fonctions may be filled with random parameters with console or GUI by users if required. 
+Note: if no IV is given, KMU generates a random IV to encrypt a file or export a key with AES, and displays it. The IV is required to decrypt the file or import the key.
+- A fixed IV can still be entered with the console (`-iv`) or the GUI, for example to debug cryptography. Do not use the same IV twice with the same key.
+- Versions 1.0.4.e and older used a fixed IV if no IV was given.
 
 ## Requirements
 - Base OS:
@@ -154,7 +155,7 @@ Typical examples:
 | Export a private RSA key with a symetric AES wrap key (2) | export -slot=0 -password=00000000 -handle=377 -outputfile=private_rsa.txt -format=text -key=426 -algo=aes_cbc_pad |
 | Export a AES key with a asymetric public RSA wrap key | export -slot=0 -password=00000000 -handle=535 -outputfile=secret_aes.bin -format=bin -key=602 -algo=rsa_oaep_sha256 |
 | Export a public key | export -slot=0 -password=00000000 -handle=717 -outputfile=public_ecdsa_sect571k1.pem -format=PKCS8 |
-| Import a private RSA key with a symetric AES wrap key | import -slot=0 -password=00000000 -keyclass=private -keytype=rsa -inputfile=private_rsa.bin -format=bin -key=426 -algo=aes_cbc_pad -label=importrsakey -modifiable=false -extractable=false |
+| Import a private RSA key with a symetric AES wrap key | import -slot=0 -password=00000000 -keyclass=private -keytype=rsa -inputfile=private_rsa.bin -format=bin -key=426 -algo=aes_cbc_pad -iv=[IV displayed by the export] -label=importrsakey -modifiable=false -extractable=false |
 | Import a AES key with a asymetric private RSA wrap key | import -slot=0 -password=00000000 -keyclass=secret -keytype=aes -inputfile=secret_aes.bin -format=bin -key=603 -algo=rsa_oaep_sha256 -label=importaeskey -modifiable=true -extractable=true |
 | Import a public key | import -slot=0 -password=00000000 -keyclass=public -keytype=ecdsa -inputfile=public_ecdsa_sect571k1.pem -format=PKCS8 -label=imported-ecdsa-sect571k1 -modifiable=true -extractable=true |
 | Derive a key from a master key using SHA derivation | derive -slot=0 -password=00000000 -key=751 -keytype=aes -keysize=32 -mech=sha256 -label=derived-key-sha256 -extractable=true |

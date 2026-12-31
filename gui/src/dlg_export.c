@@ -101,6 +101,7 @@ static CK_OBJECT_CLASS s_ckClass = (CK_OBJECT_CLASS)-1;
 static BOOL s_bAlgoIsPbe = FALSE;
 static P11_ENCRYPTION_MECH s_mech;
 static CK_BYTE s_ivBuf[32];
+static char s_szUsedIv[(AES_IV_LENGTH * 2) + 1];    /* last generated IV used to wrap */
 static CK_BYTE s_aadBuf[256];
 static char s_szPassword[DLG_PW_MAX];
 
@@ -402,6 +403,32 @@ static BOOL DlgExp_PickFile(char* szPath, unsigned int pathSize)
    return (GetSaveFileNameA(&ofn) != FALSE) ? TRUE : FALSE;
 }
 
+/* Show the IV used. If it was generated, it is remembered so that it is never used for another encryption. */
+static CK_BBOOL DlgExp_ShowUsedIv(void)
+{
+   CK_CHAR_PTR pIv = NULL;
+   CK_ULONG uLen = 0;
+   CK_ULONG uLoop;
+   char szHex[(AES_IV_LENGTH * 2) + 1];
+
+   if ((s_mech.bAutoIv != CK_TRUE) && (s_mech.bHsmIv != CK_TRUE))
+   {
+      return CK_FALSE;
+   }
+   if ((P11_GetMechIv(&s_mech, &pIv, &uLen) != CK_TRUE) || (uLen > AES_IV_LENGTH))
+   {
+      return CK_FALSE;
+   }
+   memset(szHex, 0, sizeof(szHex));
+   for (uLoop = 0; uLoop < uLen; uLoop++)
+   {
+      _snprintf(&szHex[uLoop * 2], 3, "%02X", (unsigned char)pIv[uLoop]);
+   }
+   SetWindowTextA(s_hIv, szHex);
+   strcpy(s_szUsedIv, szHex);
+   return CK_TRUE;
+}
+
 static void DlgExp_DoExport(void)
 {
    P11_WRAPTEMPLATE tpl;
@@ -456,6 +483,11 @@ static void DlgExp_DoExport(void)
    ckClass = P11_GetObjectClass(hKey);
 
    GetWindowTextA(s_hIv, szIv, sizeof(szIv));
+   if ((szIv[0] != 0) && (strcmp(szIv, s_szUsedIv) == 0))
+   {
+      /* This generated IV was already used, get a new one. */
+      szIv[0] = 0;
+   }
    GetWindowTextA(s_hAad, szAad, sizeof(szAad));
    GetWindowTextA(s_hTag, szTag, sizeof(szTag));
    GetWindowTextA(s_hPassword, s_szPassword, sizeof(s_szPassword));
@@ -498,7 +530,7 @@ static void DlgExp_DoExport(void)
          DlgExp_SetStatus(szErr[0] != 0 ? szErr : "Enter a wrapping key handle, label, or CKA_ID.");
          return;
       }
-      if (P11_QueryBuildWrapMech(pAlgo, KEY_TYPE_IMPORT_EXPORTKEY, szIv, szAad, tagBits, pHash,
+      if (P11_QueryBuildWrapMech(pAlgo, KEY_TYPE_IMPORT_EXPORTKEY, CK_FALSE, szIv, szAad, tagBits, pHash,
          &s_mech, s_ivBuf, sizeof(s_ivBuf), s_aadBuf, sizeof(s_aadBuf),
          szErr, sizeof(szErr)) != CK_TRUE)
       {
@@ -519,6 +551,11 @@ static void DlgExp_DoExport(void)
    memset(szStatus, 0, sizeof(szStatus));
    _snprintf(szStatus, sizeof(szStatus) - 1, "Exported handle %lu. %lu bytes written to %s",
       (unsigned long)hKey, (unsigned long)uWritten, szPath);
+   if ((ckClass != CKO_PUBLIC_KEY) && (tpl.bPbe != CK_TRUE) && (DlgExp_ShowUsedIv() == CK_TRUE))
+   {
+      _snprintf(szStatus, sizeof(szStatus) - 1, "Exported, %lu bytes written. Keep the IV shown above: it is needed to import.",
+         (unsigned long)uWritten);
+   }
    DlgExp_SetStatus(szStatus);
    GUI_SecureClear(s_szPassword, sizeof(s_szPassword));
 }

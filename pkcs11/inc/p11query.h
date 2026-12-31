@@ -93,8 +93,10 @@ extern "C" {
                                         CK_ULONG maxRows, CK_ULONG* pCount, CK_RV* pRv);
 
    /* Copy table wrap/PBE params and overlay optional IV / AAD / OAEP hash / password.
-      ivBuf and aadBuf must stay alive until wrap/unwrap returns. */
-   _EXT  CK_BBOOL P11_QueryBuildWrapMech(const char* algoName, CK_ULONG uFlag,
+      ivBuf and aadBuf must stay alive until wrap/unwrap returns.
+      If ivHex is empty, a random IV is generated to encrypt, and it is an error to decrypt.
+      After the operation, P11_GetMechIv returns the IV used. Do not copy pMech, it can point to its own IV. */
+   _EXT  CK_BBOOL P11_QueryBuildWrapMech(const char* algoName, CK_ULONG uFlag, CK_BBOOL bDecrypt,
                                         const char* ivHex, const char* aadHex, CK_ULONG tagBits,
                                         const char* oaepHashName, P11_ENCRYPTION_MECH* pMech,
                                         CK_BYTE* ivBuf, CK_ULONG ivBufMax,

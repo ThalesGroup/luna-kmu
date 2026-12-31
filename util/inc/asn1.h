@@ -41,6 +41,7 @@ extern "C" {
    _EXT  CK_ULONG       asn1_BuildNullByte();
    _EXT  CK_CHAR_PTR    asn1_BuildGetBuffer();
    _EXT  CK_ULONG       asn1_GetBufferSize();
+   _EXT  CK_BBOOL       asn1_Build_IsOk();
 
    _EXT  CK_BBOOL       asn1_Check_SetTlv(CK_CHAR_PTR data, CK_ULONG size);
    _EXT  CK_BBOOL       asn1_Check_t(CK_BYTE tag);

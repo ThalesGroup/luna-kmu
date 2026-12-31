@@ -1087,10 +1087,25 @@ static CK_OBJECT_HANDLE QueryFindNewestByLabel(CK_OBJECT_CLASS cls, const char* 
    return maxH;
 }
 
+static CK_BBOOL QuerySetMissingIv(P11_ENCRYPTION_MECH* pMech, CK_BBOOL bDecrypt, char* err, CK_ULONG errMax)
+{
+   if (bDecrypt == CK_TRUE)
+   {
+      QuerySetError(err, errMax, "Enter the IV that was used to encrypt.");
+      return CK_FALSE;
+   }
+   if (P11_GenerateMechIv(pMech) != CK_TRUE)
+   {
+      QuerySetError(err, errMax, "Cannot generate a random IV.");
+      return CK_FALSE;
+   }
+   return CK_TRUE;
+}
+
 /*
     FUNCTION:        CK_BBOOL P11_QueryBuildWrapMech(...)
 */
-CK_BBOOL P11_QueryBuildWrapMech(const char* algoName, CK_ULONG uFlag,
+CK_BBOOL P11_QueryBuildWrapMech(const char* algoName, CK_ULONG uFlag, CK_BBOOL bDecrypt,
    const char* ivHex, const char* aadHex, CK_ULONG tagBits,
    const char* oaepHashName, P11_ENCRYPTION_MECH* pMech,
    CK_BYTE* ivBuf, CK_ULONG ivBufMax,
@@ -1143,6 +1158,10 @@ CK_BBOOL P11_QueryBuildWrapMech(const char* algoName, CK_ULONG uFlag,
          }
          pMech->aes_param.pIv = (CK_CHAR_PTR)ivBuf;
       }
+      else if (QuerySetMissingIv(pMech, bDecrypt, err, errMax) != CK_TRUE)
+      {
+         return CK_FALSE;
+      }
       return CK_TRUE;
 
    case CKM_AES_GCM:
@@ -1162,6 +1181,10 @@ CK_BBOOL P11_QueryBuildWrapMech(const char* algoName, CK_ULONG uFlag,
          pMech->aes_gcm_param.pIv = (CK_CHAR_PTR)ivBuf;
          pMech->aes_gcm_param.ulIvLen = uLen;
          pMech->aes_gcm_param.ulIvBits = uLen << 3;
+      }
+      else if (QuerySetMissingIv(pMech, bDecrypt, err, errMax) != CK_TRUE)
+      {
+         return CK_FALSE;
       }
       if ((aadHex != NULL) && (aadHex[0] != 0))
       {
@@ -1279,6 +1302,7 @@ CK_BBOOL P11_QueryBuildPbeMech(const char* algoName, const char* password,
       if (P11_GenerateRandom((CK_BYTE_PTR)pMech->pbe_param.pbkdf2.sSalt, PBFKD2_SALT_LENGTH) == CK_FALSE)
       {
          // error if random generator fails
+         QuerySetError(err, errMax, "Cannot generate a random salt.");
          return CK_FALSE;
       }
       pMech->pbe_param.pbkdf2.pbfkd2_param.pSaltSourceData = (CK_BYTE_PTR)pMech->pbe_param.pbkdf2.sSalt;
@@ -1304,6 +1328,7 @@ CK_BBOOL P11_QueryBuildPbeMech(const char* algoName, const char* password,
       if (P11_GenerateRandom((CK_BYTE_PTR)pMech->pbe_param.pbkdf2.sIV, pMech->pbe_param.ulIvLen) == CK_FALSE)
       {
          // error if random generator fails
+         QuerySetError(err, errMax, "Cannot generate a random IV.");
          return CK_FALSE;
       }
       pMech->pbe_param.pIv = (CK_CHAR_PTR)pMech->pbe_param.pbkdf2.sIV;

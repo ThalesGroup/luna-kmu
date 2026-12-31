@@ -130,13 +130,24 @@ CK_ULONG File_Read(CK_CHAR_PTR pbFileName, CK_CHAR_PTR * ppMemBlock, CK_BBOOL is
          bytesRead = (CK_ULONG)nRead;
       }
 #else
-      bytesRead = _read(fileHandle, *ppMemBlock, FileSize);
+      {
+         int nRead = _read(fileHandle, *ppMemBlock, FileSize);
+         if (nRead < 0)
+         {
+            FileSize = 0;
+            free(*ppMemBlock);
+            *ppMemBlock = NULL;
+            break;
+         }
+         bytesRead = (CK_ULONG)nRead;
+      }
 #endif
       if ((isBinary) && (bytesRead != FileSize))
       {
          FileSize = 0;
          // release memory
          free(*ppMemBlock);
+         *ppMemBlock = NULL;
          // error while reading
          break;
       }

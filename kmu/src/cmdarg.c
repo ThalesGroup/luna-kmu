@@ -1346,9 +1346,29 @@ P11_HASH_MECH* cmdarg_SearchHash(CK_BYTE bArgType)
 }
 
 /*
-P11_ENCRYPTION_MECH* cmdarg_GetEncryptionMecansim(CK_BYTE bArgType)
+    FUNCTION:       static CK_BBOOL cmdarg_SetMissingIV(CK_BBOOL bEncrypt)
+    Argument -iv is absent: generate a random IV in sCustomEncryption_mech to encrypt, error to decrypt
 */
-P11_ENCRYPTION_MECH* cmdarg_GetEncryptionMecansim(CK_BYTE bArgType)
+static CK_BBOOL cmdarg_SetMissingIV(CK_BBOOL bEncrypt)
+{
+   if (bEncrypt == CK_FALSE)
+   {
+      printf("missing argument : -iv, the IV used for the encryption is required \n");
+      return CK_FALSE;
+   }
+
+   if (P11_GenerateMechIv(&sCustomEncryption_mech) == CK_FALSE)
+   {
+      printf("cannot generate a random IV \n");
+      return CK_FALSE;
+   }
+   return CK_TRUE;
+}
+
+/*
+P11_ENCRYPTION_MECH* cmdarg_GetEncryptionMecansim(CK_BYTE bArgType, CK_BBOOL bEncrypt)
+*/
+P11_ENCRYPTION_MECH* cmdarg_GetEncryptionMecansim(CK_BYTE bArgType, CK_BBOOL bEncrypt)
 {
    P11_ENCRYPTION_MECH* DefaultEncryption_mech = NULL;
    CK_CHAR_PTR          sIV;
@@ -1381,17 +1401,25 @@ P11_ENCRYPTION_MECH* cmdarg_GetEncryptionMecansim(CK_BYTE bArgType)
       case CKM_AES_CFB128:
       case CKM_AES_OFB:
       case CKM_AES_CBC_PAD_IPSEC:
+         // Set the encryption mecansim
+         sCustomEncryption_mech.ckMechType = DefaultEncryption_mech->ckMechType;
+         sCustomEncryption_mech.sMechName = DefaultEncryption_mech->sMechName;
+
          // Get sIV from argument
          sIV = cmdarg_ArgGetIV();
 
-         // if iv is not null in argument, use it
-         if (sIV != NULL)
+         // if iv is absent, generate it to encrypt. It is mandatory to decrypt
+         if ((sIV == NULL) || (sIV[0] == 0))
          {
-            // Set the encryption mecansim
-            sCustomEncryption_mech.ckMechType = DefaultEncryption_mech->ckMechType;
-
-            uLength = str_StringtoByteArray(sIV, (CK_ULONG)strlen(sIV));
+            if (cmdarg_SetMissingIV(bEncrypt) == CK_FALSE)
+            {
+               break;
+            }
+         }
+         else
+         {
             // convert the sIV to hex binary string
+            uLength = str_StringtoByteArray(sIV, (CK_ULONG)strlen(sIV));
             if (uLength != AES_IV_LENGTH)
             {
                printf("wrong IV length or value: -iv=%s \n", sIV);
@@ -1399,71 +1427,75 @@ P11_ENCRYPTION_MECH* cmdarg_GetEncryptionMecansim(CK_BYTE bArgType)
             }
             // Set the custom sIV
             sCustomEncryption_mech.aes_param.pIv = sIV;
-
-            // return custom enc param
-            return &sCustomEncryption_mech;
          }
-         // return default enc param
-         return DefaultEncryption_mech;
+
+         // return custom enc param
+         return &sCustomEncryption_mech;
 
       case CKM_AES_GCM:
+         // Set the encryption mecansim
+         sCustomEncryption_mech.ckMechType = DefaultEncryption_mech->ckMechType;
+         sCustomEncryption_mech.sMechName = DefaultEncryption_mech->sMechName;
+
          // Get sIV from argument
          sIV = cmdarg_ArgGetIV();
 
-         // if iv is not null in argument, use it
-         if (sIV != NULL)
+         // if iv is absent, generate it to encrypt. It is mandatory to decrypt
+         if ((sIV == NULL) || (sIV[0] == 0))
          {
-            // Set the encryption mecansim
-            sCustomEncryption_mech.ckMechType = DefaultEncryption_mech->ckMechType;
-
-            uLength = str_StringtoByteArray(sIV, (CK_ULONG)strlen(sIV));
+            if (cmdarg_SetMissingIV(bEncrypt) == CK_FALSE)
+            {
+               break;
+            }
+         }
+         else
+         {
             // convert the sIV to hex binary string
+            uLength = str_StringtoByteArray(sIV, (CK_ULONG)strlen(sIV));
             if (uLength < AES_GCM_IV_MIN_LENGTH)
             {
                printf("wrong IV length or value: -iv=%s \n", sIV);
-               break;;
+               break;
             }
             // Set the custom sIV
             sCustomEncryption_mech.aes_gcm_param.pIv = sIV;
             sCustomEncryption_mech.aes_gcm_param.ulIvLen = uLength;
             sCustomEncryption_mech.aes_gcm_param.ulIvBits = uLength << 3;
+         }
 
-            // get authentication data
-            sAAD = cmdarg_GetGCMAuthData();
-            if (sAAD != NULL)
+         // get authentication data
+         sAAD = cmdarg_GetGCMAuthData();
+         if (sAAD != NULL)
+         {
+            uLength = str_StringtoByteArray(sAAD, (CK_ULONG)strlen(sAAD));
+            if (uLength == 0)
             {
-               uLength = str_StringtoByteArray(sAAD, (CK_ULONG)strlen(sAAD));
-               if (uLength == 0)
-               {
-                  printf("wrong Additionnal Authentification Data value, not hexadecimal: -aad=%s \n", sAAD);
-                  break;
-               }
-               sCustomEncryption_mech.aes_gcm_param.pAAD = sAAD;
-               sCustomEncryption_mech.aes_gcm_param.ulAADLen = uLength;
-            }
-            // Get auth data length
-            uLength = cmdarg_GetGCMAuthTagLen();
-            // if tag absent, set the default value
-            if (uLength == CK_NULL_ELEMENT)
-            {
-               // set the default value to 96 bits
-               sCustomEncryption_mech.aes_gcm_param.ulTagBits = AES_GCM_AUTH_TAG_LENGTH_96;
-            }
-            else if (uLength < 0)
-            {
-               printf("wrong  value, not a valid integer: -aad=%i \n", uLength);
+               printf("wrong Additionnal Authentification Data value, not hexadecimal: -aad=%s \n", sAAD);
                break;
             }
-            else
-            {
-               // Set the length in bits
-               sCustomEncryption_mech.aes_gcm_param.ulTagBits = uLength;
-            }
-            // return custom enc param
-            return &sCustomEncryption_mech;
+            sCustomEncryption_mech.aes_gcm_param.pAAD = sAAD;
+            sCustomEncryption_mech.aes_gcm_param.ulAADLen = uLength;
          }
-         // return default enc param
-         return DefaultEncryption_mech;
+         // Get auth data length
+         uLength = cmdarg_GetGCMAuthTagLen();
+         // if tag absent, set the default value
+         if (uLength == CK_NULL_ELEMENT)
+         {
+            // set the default value to 96 bits
+            sCustomEncryption_mech.aes_gcm_param.ulTagBits = AES_GCM_AUTH_TAG_LENGTH_96;
+         }
+         else if (uLength < 0)
+         {
+            printf("wrong  value, not a valid integer: -aad=%i \n", uLength);
+            break;
+         }
+         else
+         {
+            // Set the length in bits
+            sCustomEncryption_mech.aes_gcm_param.ulTagBits = uLength;
+         }
+         // return custom enc param
+         return &sCustomEncryption_mech;
 
       case CKM_RSA_PKCS_OAEP:
          // Check if hash algo is defined in DefaultEncryption_mech
@@ -1613,6 +1645,7 @@ P11_ENCRYPTION_MECH* cmdarg_GetPBEMecansim()
             if (P11_GenerateRandom((CK_BYTE_PTR)&sCustomEncryption_mech.pbe_param.pbkdf2.sSalt[0], sizeof(sCustomEncryption_mech.pbe_param.pbkdf2.sSalt)) == CK_FALSE)
             {
                // stop if random generation fails
+               printf("cannot generate a random salt \n");
                break;
             }
             sCustomEncryption_mech.pbe_param.pbkdf2.pbfkd2_param.pSaltSourceData = (CK_BYTE_PTR)&sCustomEncryption_mech.pbe_param.pbkdf2.sSalt;
@@ -1646,6 +1679,7 @@ P11_ENCRYPTION_MECH* cmdarg_GetPBEMecansim()
             if (P11_GenerateRandom(sIV, DefaultEncryption_mech->pbe_param.ulIvLen) == CK_FALSE)
             {
                // stop if random generation fails
+               printf("cannot generate a random IV \n");
                break;
             }
             // Set the sIV to the pointer

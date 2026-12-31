@@ -230,6 +230,13 @@ CK_BBOOL TR31_UnwrapPrivateSecretKey(P11_UNWRAPTEMPLATE* sUnWrapTemplate, CK_CHA
       // convert the ascii string to hex exclude the tr31 header. Convert encrypted data and mac
       uEncMacLength = str_StringtoByteArray(&pWrappedKey[TR_31_HEADER_SIZE], uWrapkeyLength - TR_31_HEADER_SIZE);
 
+      // there must be at least one encrypted block and the mac
+      if ((uEncMacLength < (AES_BLOCK_LENGTH + AES_CMAC_LENGTH)) || ((uEncMacLength % AES_BLOCK_LENGTH) != 0))
+      {
+         printf("TR31 error: wrong length of encrypted key or mac");
+         break;
+      }
+
       // get the length of the encrypted data
       uEncKEyLength = uEncMacLength - AES_CMAC_LENGTH;
 
@@ -705,6 +712,12 @@ CK_BBOOL TR31_ImportKey(P11_UNWRAPTEMPLATE* sUnWrapTemplate, CK_BYTE bKeyType, C
             return CK_FALSE;
          }
 
+         // the key must be complete in the decrypted data
+         if ((sKeyLength + 2) > uKeyLength)
+         {
+            return CK_FALSE;
+         }
+
          // move the pointer to the key
          pKey += 2;
 
@@ -727,7 +740,7 @@ CK_BBOOL TR31_ImportKey(P11_UNWRAPTEMPLATE* sUnWrapTemplate, CK_BYTE bKeyType, C
       }
 
       // clear the key buffer
-      memset(pKey, 0, uKeyLength);
+      memset(pKey, 0, uKeyLength - 2);
 
       // import key in the HSM as session key
       sUnWrapTemplate->wrapmech = &sEncryptionMech;

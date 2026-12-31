@@ -173,7 +173,7 @@ extern "C" {
    _EXT  P11_HASH_MECH*          cmdarg_SearchHash(CK_BYTE bArgType);
    _EXT  P11_DERIVE_MECH*        cmdarg_SearchDerivationAlgoValue(CK_BYTE bArgType);
    _EXT  P11_DERIVE_MECH*        cmdarg_GetDerivationMecansim(CK_BYTE bArgType);
-   _EXT  P11_ENCRYPTION_MECH*    cmdarg_GetEncryptionMecansim(CK_BYTE bArgType);
+   _EXT  P11_ENCRYPTION_MECH*    cmdarg_GetEncryptionMecansim(CK_BYTE bArgType, CK_BBOOL bEncrypt);
    _EXT  P11_ENCRYPTION_MECH*    cmdarg_GetPBEMecansim();
    _EXT  CK_KDF_PRF_TYPE         cmdarg_GetKdfType();
    _EXT  CK_KDF_PRF_ENCODING_SCHEME cmdarg_GetKdfScheme();

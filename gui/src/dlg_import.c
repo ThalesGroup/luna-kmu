@@ -1015,7 +1015,7 @@ static void DlgImp_DoImport(void)
             GUI_SecureClear(s_szPassword, sizeof(s_szPassword));
             return;
          }
-         if (P11_QueryBuildWrapMech(pAlgo, KEY_TYPE_IMPORT_EXPORTKEY, szIv, szAad, tagBits, pHash,
+         if (P11_QueryBuildWrapMech(pAlgo, KEY_TYPE_IMPORT_EXPORTKEY, CK_TRUE, szIv, szAad, tagBits, pHash,
             &s_mech, s_ivBuf, sizeof(s_ivBuf), s_aadBuf, sizeof(s_aadBuf),
             szErr, sizeof(szErr)) != CK_TRUE)
          {

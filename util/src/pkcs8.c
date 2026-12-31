@@ -518,7 +518,7 @@ CK_BBOOL pksc8_Build_PublicKeyInfoRSA(RSA_PUBLIC_KEY* sRsaPublicKey)
    // encapsulate tag sequence to all buffer
    asn1_Build_tl(TAG_SEQUENCE, asn1_GetBufferSize());
 
-   return CK_TRUE;
+   return asn1_Build_IsOk();
 }
 /*
      SubjectPublicKeyInfo  ::=  SEQUENCE  {
@@ -597,7 +597,7 @@ CK_BBOOL pksc8_Build_PublicKeyInfoEC(EC_PUBLIC_KEY* sEcPublicKey, CK_KEY_TYPE ck
    // encapsulate tag sequence to all buffer
    asn1_Build_tl(TAG_SEQUENCE, asn1_GetBufferSize());
 
-   return CK_TRUE;
+   return asn1_Build_IsOk();
 }
 
 /*
@@ -666,7 +666,7 @@ CK_BBOOL pksc8_Build_PublicKeyInfoDSA(DSA_PUBLIC_KEY* sDSAPublicKey)
    // encapsulate tag sequence to all buffer
    asn1_Build_tl(TAG_SEQUENCE, asn1_GetBufferSize());
 
-   return CK_TRUE;
+   return asn1_Build_IsOk();
 }
 
 /*
@@ -794,7 +794,7 @@ CK_BBOOL pksc8_Build_PublicKeyInfoDH(DH_PUBLIC_KEY* sDHPublicKey)
    // encapsulate tag sequence to all buffer
    asn1_Build_tl(TAG_SEQUENCE, asn1_GetBufferSize());
 
-   return CK_TRUE;
+   return asn1_Build_IsOk();
 }
 
 /*
@@ -842,7 +842,7 @@ CK_BBOOL pksc8_Build_PublicKeyInfoMLDSA(ML_DSA_PUBLIC_KEY* sMLDSAPublicKey)
    // encapsulate tag sequence to all buffer
    asn1_Build_tl(TAG_SEQUENCE, asn1_GetBufferSize());
 
-   return CK_TRUE;
+   return asn1_Build_IsOk();
 }
 
 /*
@@ -890,7 +890,7 @@ CK_BBOOL pksc8_Build_PublicKeyInfoMLKEM(ML_KEM_PUBLIC_KEY* sMLKEMPublicKey)
    // encapsulate tag sequence to all buffer
    asn1_Build_tl(TAG_SEQUENCE, asn1_GetBufferSize());
 
-   return CK_TRUE;
+   return asn1_Build_IsOk();
 }
 
 /* 
@@ -936,7 +936,7 @@ CK_BBOOL pksc8_Build_PublicKeyInfoLMS(LMS_PUBLIC_KEY* sLmspublickey)
    // encapsulate tag sequence to all buffer
    asn1_Build_tl(TAG_SEQUENCE, asn1_GetBufferSize());
    
-   return CK_TRUE;
+   return asn1_Build_IsOk();
 }
 
 
@@ -1154,7 +1154,7 @@ CK_BBOOL pksc8_Build_EncryptedPrivateKeyInfoPbe(P11_PBE_ENC_PARAMS* sPbe)
       return CK_FALSE;
    }
 
-   return CK_TRUE;
+   return asn1_Build_IsOk();
 }
 
 /*
@@ -1196,7 +1196,7 @@ CK_BBOOL pksc8_Check_PublicKeyInfoRSA(RSA_PUBLIC_KEY* sRsaPublicKey, CK_CHAR_PTR
          break;
       }
       // Check OID is RSA encryption PKCS1
-      if (memcmp(asn1_Check_GetCurrentTagBuffer(), OID_RSA_ENCRYPTION, asn1_Check_GetCurrentTlvLen()) != 0)
+      if (!PKCS8_CURRENT_OID_IS(OID_RSA_ENCRYPTION))
       {
          break;
       }
@@ -1359,7 +1359,7 @@ CK_BBOOL pksc8_Check_PublicKeyInfoEC(EC_PUBLIC_KEY* sECPublicKey, CK_CHAR_PTR da
       case CKK_ECDSA:
       case CKK_SM2:
          // Check OID is ecPublicKey
-         sResult = memcmp(asn1_Check_GetCurrentTagBuffer(), OID_EC_PUBLICKEY, asn1_Check_GetCurrentTlvLen());
+         sResult = PKCS8_CURRENT_OID_IS(OID_EC_PUBLICKEY) ? 0 : 1;
 
          // check if oid match
          if (sResult != 0)
@@ -1473,7 +1473,7 @@ CK_BBOOL pksc8_Check_PublicKeyInfoDSA(DSA_PUBLIC_KEY* sDsaPublicKey, CK_CHAR_PTR
          break;
       }
       // Check OID is DSA public PKCS1
-      if (memcmp(asn1_Check_GetCurrentTagBuffer(), OID_DSA_PUBLICKEY, asn1_Check_GetCurrentTlvLen()) != 0)
+      if (!PKCS8_CURRENT_OID_IS(OID_DSA_PUBLICKEY))
       {
          break;
       }
@@ -1636,7 +1636,7 @@ CK_BBOOL pksc8_Check_PublicKeyInfoDH(DH_PUBLIC_KEY* sDhPublicKey, CK_CHAR_PTR da
          break;
       }
       // Check OID is DH public key
-      lResult = memcmp(asn1_Check_GetCurrentTagBuffer(), OID_DH_PUBLICKEY, asn1_Check_GetCurrentTlvLen());
+      lResult = PKCS8_CURRENT_OID_IS(OID_DH_PUBLICKEY) ? 0 : 1;
 
       // if OID dh public key match, set
       if (lResult == 0)
@@ -1646,7 +1646,7 @@ CK_BBOOL pksc8_Check_PublicKeyInfoDH(DH_PUBLIC_KEY* sDhPublicKey, CK_CHAR_PTR da
       else
       {
          // Check OID is DH public key
-         lResult = memcmp(asn1_Check_GetCurrentTagBuffer(), OID_DH_KEYAGREMENT_PKCS3, asn1_Check_GetCurrentTlvLen());
+         lResult = PKCS8_CURRENT_OID_IS(OID_DH_KEYAGREMENT_PKCS3) ? 0 : 1;
 
          if (lResult == 0)
          {
@@ -1818,15 +1818,15 @@ CK_BBOOL pksc8_Check_PublicKeyInfoMLDSA(ML_DSA_PUBLIC_KEY* sMlDsaPublicKey, CK_C
       }
 
       // Check OID is DSA public PKCS1
-      if (memcmp(asn1_Check_GetCurrentTagBuffer(), OID_ML_DSA_44, asn1_Check_GetCurrentTlvLen()) == 0)
+      if (PKCS8_CURRENT_OID_IS(OID_ML_DSA_44))
       {
          sMlDsaPublicKey->uML_DSA_Parameter_Set = CKP_ML_DSA_44;
       }
-      else if (memcmp(asn1_Check_GetCurrentTagBuffer(), OID_ML_DSA_65, asn1_Check_GetCurrentTlvLen()) == 0)
+      else if (PKCS8_CURRENT_OID_IS(OID_ML_DSA_65))
       {
          sMlDsaPublicKey->uML_DSA_Parameter_Set = CKP_ML_DSA_65;
       }
-      else if (memcmp(asn1_Check_GetCurrentTagBuffer(), OID_ML_DSA_87, asn1_Check_GetCurrentTlvLen()) == 0)
+      else if (PKCS8_CURRENT_OID_IS(OID_ML_DSA_87))
       {
          sMlDsaPublicKey->uML_DSA_Parameter_Set = CKP_ML_DSA_87;
       }
@@ -1922,15 +1922,15 @@ CK_BBOOL pksc8_Check_PublicKeyInfoMLKEM(ML_KEM_PUBLIC_KEY* sMlKemPublicKey, CK_C
       }
 
       // Check OID is DSA public PKCS1
-      if (memcmp(asn1_Check_GetCurrentTagBuffer(), OID_ML_KEM_512, asn1_Check_GetCurrentTlvLen()) == 0)
+      if (PKCS8_CURRENT_OID_IS(OID_ML_KEM_512))
       {
          sMlKemPublicKey->uML_KEM_Parameter_Set = CKP_ML_KEM_512;
       }
-      else if (memcmp(asn1_Check_GetCurrentTagBuffer(), OID_ML_KEM_768, asn1_Check_GetCurrentTlvLen()) == 0)
+      else if (PKCS8_CURRENT_OID_IS(OID_ML_KEM_768))
       {
          sMlKemPublicKey->uML_KEM_Parameter_Set = CKP_ML_KEM_768;
       }
-      else if (memcmp(asn1_Check_GetCurrentTagBuffer(), OID_ML_KEM_1024, asn1_Check_GetCurrentTlvLen()) == 0)
+      else if (PKCS8_CURRENT_OID_IS(OID_ML_KEM_1024))
       {
          sMlKemPublicKey->uML_KEM_Parameter_Set = CKP_ML_KEM_1024;
       }
@@ -2026,7 +2026,7 @@ CK_BBOOL pksc8_Check_PublicKeyInfoLMS(LMS_PUBLIC_KEY* sMlKemPublicKey, CK_CHAR_P
       }
 
       // Check OID is DSA public PKCS1
-      if (memcmp(asn1_Check_GetCurrentTagBuffer(), OID_LMS_HSS_SIG, asn1_Check_GetCurrentTlvLen()) != 0)
+      if (!PKCS8_CURRENT_OID_IS(OID_LMS_HSS_SIG))
       {
          break;
       }
@@ -2053,6 +2053,12 @@ CK_BBOOL pksc8_Check_PublicKeyInfoLMS(LMS_PUBLIC_KEY* sMlKemPublicKey, CK_CHAR_P
       // get public key in uncompressed format
       sMlKemPublicKey->sPublicKey = asn1_Check_GetCurrentValueBuffer();
       sMlKemPublicKey->uPublicKeyLength = asn1_Check_GetCurrentValueLen();
+
+      // the LMS details are in the first 12 bytes
+      if (sMlKemPublicKey->uPublicKeyLength < 12)
+      {
+         break;
+      }
 
       // Get LMS details from public key. 
       // subjectpublickey migth be reworked
@@ -2126,7 +2132,7 @@ CK_BBOOL pkcs8_Check_EncryptedPrivateKeyInfoPbe(P11_PBE_ENC_PARAMS* sPbe, CK_CHA
       }
 
       // Check OID is DSA public PKCS1
-      if (memcmp(asn1_Check_GetCurrentTagBuffer(), OID_PKCS5_PBES2, asn1_Check_GetCurrentTlvLen()) == 0)
+      if (PKCS8_CURRENT_OID_IS(OID_PKCS5_PBES2))
       {
 
          // Check tag sequence
@@ -2159,7 +2165,7 @@ CK_BBOOL pkcs8_Check_EncryptedPrivateKeyInfoPbe(P11_PBE_ENC_PARAMS* sPbe, CK_CHA
             break;
          }
 
-         if (memcmp(asn1_Check_GetCurrentTagBuffer(), OID_PKCS5_PBKDF2, asn1_Check_GetCurrentTlvLen()) == 0)
+         if (PKCS8_CURRENT_OID_IS(OID_PKCS5_PBKDF2))
          {
             sPbe->ckPbeMechType = CKM_PKCS5_PBKD2;
 
@@ -2318,21 +2324,21 @@ CK_BBOOL pkcs8_Check_EncryptedPrivateKeyInfoPbe(P11_PBE_ENC_PARAMS* sPbe, CK_CHA
             }
 
             // check OID
-            if (memcmp(asn1_Check_GetCurrentTagBuffer(), OID_NIST_AES_128_CBC_PAD, asn1_Check_GetCurrentTlvLen()) == 0)
+            if (PKCS8_CURRENT_OID_IS(OID_NIST_AES_128_CBC_PAD))
             {
                sPbe->sEnckeyType = CKK_AES;
                sPbe->sEncClass = CKO_SECRET_KEY;
                sPbe->ckEncMechType = CKM_AES_CBC_PAD;
                sPbe->sEnckeySize = AES_128_KEY_LENGTH;
             }
-            else if (memcmp(asn1_Check_GetCurrentTagBuffer(), OID_NIST_AES_192_CBC_PAD, asn1_Check_GetCurrentTlvLen()) == 0)
+            else if (PKCS8_CURRENT_OID_IS(OID_NIST_AES_192_CBC_PAD))
             {
                sPbe->sEnckeyType = CKK_AES;
                sPbe->sEncClass = CKO_SECRET_KEY;
                sPbe->ckEncMechType = CKM_AES_CBC_PAD;
                sPbe->sEnckeySize = AES_192_KEY_LENGTH;
             }
-            else if (memcmp(asn1_Check_GetCurrentTagBuffer(), OID_NIST_AES_256_CBC_PAD, asn1_Check_GetCurrentTlvLen()) == 0)
+            else if (PKCS8_CURRENT_OID_IS(OID_NIST_AES_256_CBC_PAD))
             {
                sPbe->sEnckeyType = CKK_AES;
                sPbe->sEncClass = CKO_SECRET_KEY;

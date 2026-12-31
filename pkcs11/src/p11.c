@@ -2764,6 +2764,8 @@ CK_BBOOL P11_GetAttributesArray(CK_OBJECT_HANDLE Handle, CK_ATTRIBUTE_TYPE cAttr
 
          // free memory
          free(*pArray);
+         *pArray = NULL;
+         *pArrayLength = 0;
       }
 
    } while (FALSE);
@@ -3568,6 +3570,10 @@ CK_BBOOL P11_CreateDO(P11_DOTEMPLATE* sDOTemplate)
    return CK_FALSE;
 }
 
+static CK_BBOOL P11_ProbeGcmIv(CK_ULONG_PTR puHsmIvLength, CK_BBOOL* pbEmptyIv);
+static void P11_SetEmptyGcmIv(P11_ENCRYPTION_MECH* encryption_mech);
+static void P11_TakeHsmGcmIv(P11_ENCRYPTION_MECH* encryption_mech, CK_BYTE_PTR pData, CK_ULONG_PTR pDataLength, CK_ULONG uIvLength);
+
 /*
     FUNCTION:        CK_BBOOL P11_WrapPrivateSecretKey(P11_WRAPTEMPLATE* sWrapTemplate,  CK_BYTE_PTR   pWrappedKey, CK_ULONG_PTR pulWrappedKeyLen)
 */
@@ -3575,7 +3581,22 @@ CK_BBOOL P11_WrapPrivateSecretKey(P11_WRAPTEMPLATE* sWrapTemplate, CK_BYTE_PTR  
 {
    CK_RV             retCode = CKR_DEVICE_ERROR;
    CK_MECHANISM      swrapMech = { 0 };
+   CK_ULONG          uHsmIvLength = 0;
+   CK_BBOOL          bEmptyIv = CK_FALSE;
 
+   // The wrapped key cannot be unwrapped without the IV, find first if the HSM generates it
+   if (sWrapTemplate->wrap_key_mech->ckMechType == CKM_AES_GCM)
+   {
+      if (P11_ProbeGcmIv(&uHsmIvLength, &bEmptyIv) == CK_FALSE)
+      {
+         printf("C_WrapKey : cannot find how the HSM handles the AES GCM IV\n");
+         return CK_FALSE;
+      }
+      if ((bEmptyIv == CK_TRUE) && (sWrapTemplate->wrap_key_mech->bAutoIv == CK_TRUE))
+      {
+         P11_SetEmptyGcmIv(sWrapTemplate->wrap_key_mech);
+      }
+   }
 
    if (P11_BuildCKEncMecanism(sWrapTemplate->wrap_key_mech, &swrapMech) == CK_FALSE)
    {
@@ -3588,6 +3609,11 @@ CK_BBOOL P11_WrapPrivateSecretKey(P11_WRAPTEMPLATE* sWrapTemplate, CK_BYTE_PTR  
    // check if successfull
    if (retCode == CKR_OK)
    {
+      // get the IV added by the HSM at the end of the wrapped key
+      if ((uHsmIvLength != 0) && (*pulWrappedKeyLen > uHsmIvLength))
+      {
+         P11_TakeHsmGcmIv(sWrapTemplate->wrap_key_mech, pWrappedKey, pulWrappedKeyLen, uHsmIvLength);
+      }
       return CK_TRUE;
    }
 
@@ -3607,6 +3633,8 @@ CK_BBOOL P11_UnwrapPrivateSecretKey(P11_UNWRAPTEMPLATE* sUnWrapTemplate, CK_CHAR
    CK_ULONG          templatesize = 0;
    CK_ULONG          symtemplatesize = 15;
    CK_ULONG          privtemplatesize = 10;
+   CK_ULONG          uTagLength = 0;
+   CK_LONG           uGcmKeyLength = 0;
 
    CK_ATTRIBUTE SymKeyTemplate[20] = {
    {CKA_CLASS,             &sUnWrapTemplate->sClass,           sizeof(CK_OBJECT_CLASS)},
@@ -3669,6 +3697,22 @@ CK_BBOOL P11_UnwrapPrivateSecretKey(P11_UNWRAPTEMPLATE* sUnWrapTemplate, CK_CHAR
       PriTemplate[privtemplatesize].pValue = sUnWrapTemplate->pCKA_ID;
       PriTemplate[privtemplatesize].usValueLen = sUnWrapTemplate->uCKA_ID_Length;
       privtemplatesize++;
+   }
+
+   // With AES GCM, the HSM requires CKA_VALUE_LEN for a secret key. DES keys have no CKA_VALUE_LEN, their size is fixed
+   if ((sUnWrapTemplate->wrapmech->ckMechType == CKM_AES_GCM) && (sUnWrapTemplate->sClass == CKO_SECRET_KEY) && (sUnWrapTemplate->skeySize == 0) &&
+      (sUnWrapTemplate->skeyType != CKK_DES) && (sUnWrapTemplate->skeyType != CKK_DES2) && (sUnWrapTemplate->skeyType != CKK_DES3))
+   {
+      // the wrapped key is the key value (same size) and the tag
+      uTagLength = sUnWrapTemplate->wrapmech->aes_gcm_param.ulTagBits >> 3;
+      if ((CK_ULONG)pulWrappedKeyLen > uTagLength)
+      {
+         uGcmKeyLength = pulWrappedKeyLen - (CK_LONG)uTagLength;
+         SymKeyTemplate[symtemplatesize].type = CKA_VALUE_LEN;
+         SymKeyTemplate[symtemplatesize].pValue = &uGcmKeyLength;
+         SymKeyTemplate[symtemplatesize].usValueLen = sizeof(CK_LONG);
+         symtemplatesize++;
+      }
    }
 
    if (sUnWrapTemplate->sClass == CKO_PRIVATE_KEY)
@@ -3857,6 +3901,11 @@ CK_BBOOL P11_CreatePublicKey(P11_UNWRAPTEMPLATE* sImportPublicKeyTemplate, PUBLI
       // Why just not take the public key in uncompressed format
       asn1_Build_Init();
       asn1_Build_tlv(0x04, sPublicKey->sEcPublicKey.sPublicPoint, sPublicKey->sEcPublicKey.uPublicPointLength);
+      if (asn1_Build_IsOk() != CK_TRUE)
+      {
+         printf("C_CreateObject : public point is too long\n");
+         return CK_FALSE;
+      }
 
       PubTemplate[PubTemplateSize].type = CKA_EC_POINT;
       PubTemplate[PubTemplateSize].pValue = asn1_BuildGetBuffer();
@@ -3967,64 +4016,200 @@ CK_BBOOL P11_CreatePublicKey(P11_UNWRAPTEMPLATE* sImportPublicKeyTemplate, PUBLI
 }
 
 /*
-    FUNCTION:       CK_BBOOL P11_EncryptData(P11_ENCRYPT_TEMPLATE* sEncryptTemplate, CK_CHAR_PTR * pDecryptedData, CK_ULONG_PTR pDecryptedDataLength)
+    FUNCTION:       static CK_RV P11_EncryptOnce(P11_ENCRYPT_TEMPLATE* sEncryptTemplate, CK_CHAR_PTR* pEncryptedData, CK_ULONG_PTR pEncryptedDataLength)
+    On error, no buffer is returned
 */
-CK_BBOOL P11_EncryptData(P11_ENCRYPT_TEMPLATE* sEncryptTemplate, CK_CHAR_PTR * pEncryptedData, CK_ULONG_PTR pEncryptedDataLength)
+static CK_RV P11_EncryptOnce(P11_ENCRYPT_TEMPLATE* sEncryptTemplate, CK_CHAR_PTR* pEncryptedData, CK_ULONG_PTR pEncryptedDataLength)
 {
    CK_RV             retCode = CKR_DEVICE_ERROR;
    CK_MECHANISM      sEncMech = { 0 };
    CK_ULONG          uExpectedEncryptionSize = 0;
 
-   do
+   *pEncryptedData = NULL;
+   *pEncryptedDataLength = 0;
+
+   if (P11_BuildCKEncMecanism(sEncryptTemplate->encryption_mech, &sEncMech) == CK_FALSE)
    {
+      return CKR_MECHANISM_PARAM_INVALID;
+   }
 
-      if (P11_BuildCKEncMecanism(sEncryptTemplate->encryption_mech, &sEncMech) == CK_FALSE)
+   // Call Encryption init fonction
+   retCode = P11Functions->C_EncryptInit(hSession, &sEncMech, sEncryptTemplate->hEncyptiontKey);
+   if (retCode != CKR_OK)
+   {
+      return retCode;
+   }
+
+   // Call Encryption Fonction to get the size of encrypted data
+   retCode = P11Functions->C_Encrypt(hSession, sEncryptTemplate->sInputData, sEncryptTemplate->sInputDataLength, NULL, &uExpectedEncryptionSize);
+   if (retCode != CKR_OK)
+   {
+      return retCode;
+   }
+
+   // Allocate Buffer of the size of data
+   *pEncryptedData = malloc(uExpectedEncryptionSize);
+
+   // check if allocation is ok
+   if (*pEncryptedData == NULL)
+   {
+      return CKR_HOST_MEMORY;
+   }
+
+   *pEncryptedDataLength = uExpectedEncryptionSize;
+   // Call Encryption Fonction
+   retCode = P11Functions->C_Encrypt(hSession, sEncryptTemplate->sInputData, sEncryptTemplate->sInputDataLength, *pEncryptedData, pEncryptedDataLength);
+   if (retCode != CKR_OK)
+   {
+      // if error here, must release allocated memory.
+      free(*pEncryptedData);
+      *pEncryptedData = NULL;
+      *pEncryptedDataLength = 0;
+   }
+
+   return retCode;
+}
+
+/*
+    FUNCTION:       static void P11_SetEmptyGcmIv(P11_ENCRYPTION_MECH* encryption_mech)
+    With an empty IV, the HSM generates the IV
+*/
+static void P11_SetEmptyGcmIv(P11_ENCRYPTION_MECH* encryption_mech)
+{
+   encryption_mech->aes_gcm_param.pIv = NULL;
+   encryption_mech->aes_gcm_param.ulIvLen = 0;
+   encryption_mech->aes_gcm_param.ulIvBits = 0;
+}
+
+/*
+    FUNCTION:       static void P11_TakeHsmGcmIv(P11_ENCRYPTION_MECH* encryption_mech, CK_BYTE_PTR pData, CK_ULONG_PTR pDataLength, CK_ULONG uIvLength)
+    Move the IV that the HSM added at the end of the data in the mechanism
+*/
+static void P11_TakeHsmGcmIv(P11_ENCRYPTION_MECH* encryption_mech, CK_BYTE_PTR pData, CK_ULONG_PTR pDataLength, CK_ULONG uIvLength)
+{
+   *pDataLength -= uIvLength;
+   memcpy(encryption_mech->sIvBuffer, &pData[*pDataLength], uIvLength);
+   encryption_mech->aes_gcm_param.pIv = encryption_mech->sIvBuffer;
+   encryption_mech->aes_gcm_param.ulIvLen = uIvLength;
+   encryption_mech->aes_gcm_param.ulIvBits = uIvLength << 3;
+   encryption_mech->bHsmIv = CK_TRUE;
+}
+
+/*
+    FUNCTION:       static CK_BBOOL P11_EncryptDataEx(P11_ENCRYPT_TEMPLATE* sEncryptTemplate, CK_CHAR_PTR* pEncryptedData, CK_ULONG_PTR pEncryptedDataLength, CK_BBOOL* pbEmptyIv)
+*/
+static CK_BBOOL P11_EncryptDataEx(P11_ENCRYPT_TEMPLATE* sEncryptTemplate, CK_CHAR_PTR* pEncryptedData, CK_ULONG_PTR pEncryptedDataLength, CK_BBOOL* pbEmptyIv)
+{
+   P11_ENCRYPTION_MECH* sMech = sEncryptTemplate->encryption_mech;
+   CK_RV                retCode;
+   CK_ULONG             uExpectedLength;
+   CK_ULONG             uIvLength = 0;
+
+   *pbEmptyIv = CK_FALSE;
+
+   retCode = P11_EncryptOnce(sEncryptTemplate, pEncryptedData, pEncryptedDataLength);
+
+   // In FIPS mode the HSM may refuse an IV that it did not generate. Let the HSM generate it, unless the user gave the IV
+   if ((retCode != CKR_OK) && (sMech->ckMechType == CKM_AES_GCM) && (sMech->bAutoIv == CK_TRUE))
+   {
+      P11_SetEmptyGcmIv(sMech);
+      *pbEmptyIv = CK_TRUE;
+      retCode = P11_EncryptOnce(sEncryptTemplate, pEncryptedData, pEncryptedDataLength);
+   }
+
+   if (retCode != CKR_OK)
+   {
+      printf("C_Encrypt error code : %s \n", P11Util_DisplayErrorName(retCode));
+      return CK_FALSE;
+   }
+
+   if (sMech->ckMechType == CKM_AES_GCM)
+   {
+      // the output is the encrypted data (same size as input) and the tag. If the HSM generated the IV, it is added at the end
+      uExpectedLength = sEncryptTemplate->sInputDataLength + (sMech->aes_gcm_param.ulTagBits >> 3);
+      if (*pEncryptedDataLength > uExpectedLength)
       {
-         break;
+         uIvLength = *pEncryptedDataLength - uExpectedLength;
       }
 
-      // Call Encryption init fonction
-      retCode = P11Functions->C_EncryptInit(hSession, &sEncMech, sEncryptTemplate->hEncyptiontKey);
-      if (retCode != CKR_OK)
+      // The data cannot be decrypted if the IV is not known, do not return it
+      if (((uIvLength == 0) && (*pbEmptyIv == CK_TRUE)) ||
+         ((uIvLength != 0) && ((uIvLength < AES_GCM_IV_MIN_LENGTH) || (uIvLength > AES_IV_LENGTH))))
       {
-         break;
-      }
-
-      // Call Encryption Fonction to get the size of encrypted data
-      retCode = P11Functions->C_Encrypt(hSession, sEncryptTemplate->sInputData, sEncryptTemplate->sInputDataLength, NULL, &uExpectedEncryptionSize);
-      if (retCode != CKR_OK)
-      {
-         break;
-      }
-
-      // Allocate Buffer of the size of data
-      *pEncryptedData = malloc(uExpectedEncryptionSize);
-
-      // check if allocation is ok
-      if (*pEncryptedData == NULL)
-      {
-         break;
-      }
-
-      *pEncryptedDataLength = uExpectedEncryptionSize;
-      // Call Encryption Fonction
-      retCode = P11Functions->C_Encrypt(hSession, sEncryptTemplate->sInputData, sEncryptTemplate->sInputDataLength, *pEncryptedData, pEncryptedDataLength);
-      if (retCode != CKR_OK)
-      {
-         // if error here, must release allocated memory
+         printf("C_Encrypt : cannot find the IV generated by the HSM\n");
          free(*pEncryptedData);
          *pEncryptedData = NULL;
-
-         break;
+         *pEncryptedDataLength = 0;
+         return CK_FALSE;
       }
 
-      return CK_TRUE;
+      if (uIvLength != 0)
+      {
+         P11_TakeHsmGcmIv(sMech, *pEncryptedData, pEncryptedDataLength, uIvLength);
+      }
+   }
 
-   } while (FALSE);
+   return CK_TRUE;
+}
 
-   printf("C_Encrypt : error code : %i", retCode);
+/*
+    FUNCTION:       CK_BBOOL P11_EncryptData(P11_ENCRYPT_TEMPLATE* sEncryptTemplate, CK_CHAR_PTR * pEncryptedData, CK_ULONG_PTR pEncryptedDataLength)
+    On error, *pEncryptedData is NULL
+*/
+CK_BBOOL P11_EncryptData(P11_ENCRYPT_TEMPLATE* sEncryptTemplate, CK_CHAR_PTR * pEncryptedData, CK_ULONG_PTR pEncryptedDataLength)
+{
+   CK_BBOOL          bEmptyIv = CK_FALSE;
 
-   return CK_FALSE;
+   return P11_EncryptDataEx(sEncryptTemplate, pEncryptedData, pEncryptedDataLength, &bEmptyIv);
+}
+
+/*
+    FUNCTION:       static CK_BBOOL P11_ProbeGcmIv(CK_ULONG_PTR puHsmIvLength, CK_BBOOL* pbEmptyIv)
+    Find if the HSM generates the AES GCM IV, by encrypting with a temporary key.
+    The size of a wrapped private key is not known, so its IV cannot be found with the size as in P11_EncryptData
+*/
+static CK_BBOOL P11_ProbeGcmIv(CK_ULONG_PTR puHsmIvLength, CK_BBOOL* pbEmptyIv)
+{
+   P11_ENCRYPT_TEMPLATE    sTemplate = { 0 };
+   P11_ENCRYPTION_MECH     sMech = { 0 };
+   CK_CHAR                 sData[AES_BLOCK_LENGTH] = { 0 };
+   CK_CHAR_PTR             sEncrypted = NULL;
+   CK_ULONG                uEncryptedLength = 0;
+   CK_BBOOL                bResult = CK_FALSE;
+
+   *puHsmIvLength = 0;
+   *pbEmptyIv = CK_FALSE;
+
+   sMech.ckMechType = CKM_AES_GCM;
+   sMech.aes_gcm_param.ulTagBits = AES_GCM_AUTH_TAG_LENGTH_96;
+   if (P11_GenerateMechIv(&sMech) == CK_FALSE)
+   {
+      return CK_FALSE;
+   }
+
+   sTemplate.hEncyptiontKey = P11_GenerateAESWrapKey(CK_FALSE, AES_256_KEY_LENGTH, "AES_GCM_IV_PROBE");
+   if (sTemplate.hEncyptiontKey == 0)
+   {
+      return CK_FALSE;
+   }
+   sTemplate.sClass = CKO_SECRET_KEY;
+   sTemplate.skeyType = CKK_AES;
+   sTemplate.encryption_mech = &sMech;
+   sTemplate.sInputData = sData;
+   sTemplate.sInputDataLength = sizeof(sData);
+
+   bResult = P11_EncryptDataEx(&sTemplate, &sEncrypted, &uEncryptedLength, pbEmptyIv);
+   if (bResult == CK_TRUE)
+   {
+      free(sEncrypted);
+      if (sMech.bHsmIv == CK_TRUE)
+      {
+         *puHsmIvLength = sMech.aes_gcm_param.ulIvLen;
+      }
+   }
+
+   P11_DeleteObject(sTemplate.hEncyptiontKey);
+   return bResult;
 }
 
 /*
@@ -4035,6 +4220,9 @@ CK_BBOOL P11_DecryptData(P11_ENCRYPT_TEMPLATE* sEncryptTemplate, CK_CHAR_PTR* pD
    CK_RV             retCode = CKR_DEVICE_ERROR;
    CK_MECHANISM      sEncMech = { 0 };
    CK_ULONG          uExpectedDecryptionSize = 0;
+
+   *pDecryptedData = NULL;
+   *pDecryptedDataLength = 0;
 
    do
    {
@@ -4074,9 +4262,10 @@ CK_BBOOL P11_DecryptData(P11_ENCRYPT_TEMPLATE* sEncryptTemplate, CK_CHAR_PTR* pD
       retCode = P11Functions->C_Decrypt(hSession, sEncryptTemplate->sInputData, sEncryptTemplate->sInputDataLength, *pDecryptedData, pDecryptedDataLength);
       if (retCode != CKR_OK)
       {
-         // if error here, must release allocated memory
+         // if error here, must release allocated memory.
          free(*pDecryptedData);
          *pDecryptedData = NULL;
+         *pDecryptedDataLength = 0;
 
          printf("C_Decrypt error code : %s \n", P11Util_DisplayErrorName(retCode));
          break;
@@ -4115,6 +4304,11 @@ CK_BBOOL P11_BuildCKEncMecanism(P11_ENCRYPTION_MECH* encryption_mech, CK_MECHANI
    case CKM_AES_CFB128:
    case CKM_AES_OFB:
    case CKM_AES_CBC_PAD_IPSEC:
+      if (encryption_mech->aes_param.pIv == NULL)
+      {
+         printf("P11_BuildCKEncMecanism : IV is missing\n");
+         return CK_FALSE;
+      }
       // Init the sIV buffer and size
       sEncMech->pParameter = encryption_mech->aes_param.pIv;
       sEncMech->usParameterLen = AES_IV_LENGTH;
@@ -4259,6 +4453,7 @@ CK_BBOOL P11_SignData(P11_SIGNATURE_TEMPLATE* sSignTemplate, CK_CHAR_PTR* pSigna
          {
             free(*pSignauture);
             *pSignauture = NULL;
+            *pSignautureLength = 0;
          }
          break;
       }
@@ -4907,3 +5102,76 @@ CK_BBOOL P11_DigestKey(P11_HASH_MECH* sHash, CK_OBJECT_HANDLE  hKey)
     printf("C_GenerateRandom error code : %s \n", P11Util_DisplayErrorName(retCode));
     return CK_FALSE;
  }
+
+/*
+    FUNCTION:         CK_BBOOL P11_GenerateMechIv(P11_ENCRYPTION_MECH* encryption_mech)
+*/
+CK_BBOOL P11_GenerateMechIv(P11_ENCRYPTION_MECH* encryption_mech)
+{
+   CK_ULONG          uLength;
+
+   switch (encryption_mech->ckMechType)
+   {
+   case CKM_AES_CBC:
+   case CKM_AES_CBC_PAD:
+   case CKM_AES_CBC_PAD_IPSEC:
+   case CKM_AES_CFB8:
+   case CKM_AES_CFB128:
+   case CKM_AES_OFB:
+      uLength = AES_IV_LENGTH;
+      break;
+   case CKM_AES_GCM:
+      uLength = AES_GCM_IV_MIN_LENGTH;
+      break;
+   default:
+      return CK_TRUE;
+   }
+
+   if (P11_GenerateRandom(encryption_mech->sIvBuffer, uLength) == CK_FALSE)
+   {
+      return CK_FALSE;
+   }
+
+   if (encryption_mech->ckMechType == CKM_AES_GCM)
+   {
+      encryption_mech->aes_gcm_param.pIv = encryption_mech->sIvBuffer;
+      encryption_mech->aes_gcm_param.ulIvLen = uLength;
+      encryption_mech->aes_gcm_param.ulIvBits = uLength << 3;
+   }
+   else
+   {
+      encryption_mech->aes_param.pIv = encryption_mech->sIvBuffer;
+      encryption_mech->aes_param.ulIvLen = uLength;
+   }
+   encryption_mech->bAutoIv = CK_TRUE;
+   encryption_mech->bHsmIv = CK_FALSE;
+
+   return CK_TRUE;
+}
+
+/*
+    FUNCTION:         CK_BBOOL P11_GetMechIv(P11_ENCRYPTION_MECH* encryption_mech, CK_CHAR_PTR* pIv, CK_ULONG_PTR pIvLength)
+*/
+CK_BBOOL P11_GetMechIv(P11_ENCRYPTION_MECH* encryption_mech, CK_CHAR_PTR* pIv, CK_ULONG_PTR pIvLength)
+{
+   switch (encryption_mech->ckMechType)
+   {
+   case CKM_AES_CBC:
+   case CKM_AES_CBC_PAD:
+   case CKM_AES_CBC_PAD_IPSEC:
+   case CKM_AES_CFB8:
+   case CKM_AES_CFB128:
+   case CKM_AES_OFB:
+      *pIv = encryption_mech->aes_param.pIv;
+      *pIvLength = AES_IV_LENGTH;
+      break;
+   case CKM_AES_GCM:
+      *pIv = encryption_mech->aes_gcm_param.pIv;
+      *pIvLength = encryption_mech->aes_gcm_param.ulIvLen;
+      break;
+   default:
+      return CK_FALSE;
+   }
+
+   return ((*pIv != NULL) && (*pIvLength != 0)) ? CK_TRUE : CK_FALSE;
+}

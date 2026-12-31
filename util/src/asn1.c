@@ -33,6 +33,7 @@
 CK_CHAR           asn1_BuildBuffer[ASN1_WORKING_BUFFER_SIZE];
 CK_ULONG          asn1_BuildBufferoffset;
 CK_ULONG          asn1_BuildBufferSize;
+CK_BBOOL          asn1_BuildError;
 
 #define           ASN1_MAX_TLV_LEVEL             10
 CK_CHAR_PTR       asn1_CheckBuffer;
@@ -50,7 +51,39 @@ CK_BBOOL asn1_Build_Init()
 {
    asn1_BuildBufferoffset = ASN1_WORKING_BUFFER_SIZE;
    asn1_BuildBufferSize = 0;
+   asn1_BuildError = CK_FALSE;
    memset(asn1_BuildBuffer, 0, ASN1_WORKING_BUFFER_SIZE);
+   return CK_TRUE;
+}
+
+/*
+    FUNCTION:        CK_BBOOL asn1_Build_IsOk()
+    Return CK_FALSE if the data did not fit in the buffer since the last call to asn1_Build_Init
+*/
+CK_BBOOL asn1_Build_IsOk()
+{
+   return (asn1_BuildError == CK_FALSE) ? CK_TRUE : CK_FALSE;
+}
+
+/*
+    FUNCTION:        static CK_BBOOL asn1_Build_Push(const CK_CHAR* data, CK_ULONG size)
+    Every write in the build buffer is done here. The data is added before the current data
+*/
+static CK_BBOOL asn1_Build_Push(const CK_CHAR* data, CK_ULONG size)
+{
+   // the offset is also the number of free bytes
+   if ((asn1_BuildError == CK_TRUE) || (size > asn1_BuildBufferoffset) || ((data == NULL) && (size != 0)))
+   {
+      asn1_BuildError = CK_TRUE;
+      return CK_FALSE;
+   }
+
+   if (size != 0)
+   {
+      asn1_BuildBufferoffset -= size;
+      asn1_BuildBufferSize += size;
+      memcpy(&asn1_BuildBuffer[asn1_BuildBufferoffset], data, size);
+   }
    return CK_TRUE;
 }
 
@@ -67,6 +100,11 @@ CK_CHAR_PTR asn1_BuildGetBuffer()
 */
 CK_ULONG asn1_GetBufferSize()
 {
+   // incomplete data must not be used
+   if (asn1_BuildError == CK_TRUE)
+   {
+      return 0;
+   }
    return asn1_BuildBufferSize;
 }
 
@@ -76,12 +114,14 @@ CK_ULONG asn1_GetBufferSize()
 CK_ULONG asn1_Build_tl(CK_BYTE tag, CK_ULONG size)
 {
    CK_ULONG uCurrentTlvSize = asn1_BuildBufferSize;
+   CK_CHAR  sHeader[4];
+   CK_ULONG uHeaderSize = 0;
 
    // if tag integer
    if (tag == TAG_INTEGER)
    {
       // if the last byte is greater than 128, add zero to set integer positive
-      if (asn1_BuildBuffer[asn1_BuildBufferoffset] >= 0x80)
+      if ((asn1_BuildBufferoffset < ASN1_WORKING_BUFFER_SIZE) && (asn1_BuildBuffer[asn1_BuildBufferoffset] >= 0x80))
       {
          // add null byte
          size += asn1_BuildNullByte();
@@ -93,33 +133,28 @@ CK_ULONG asn1_Build_tl(CK_BYTE tag, CK_ULONG size)
       size += asn1_BuildNullByte();
    }
 
+   sHeader[uHeaderSize++] = tag;
    if (size < LENGTH_128)
    {
-      asn1_BuildBufferoffset--;
-      asn1_BuildBuffer[asn1_BuildBufferoffset] = (CK_BYTE)size;
-      asn1_BuildBufferSize++;
+      sHeader[uHeaderSize++] = (CK_CHAR)size;
    }
    else if (size < LENGTH_256)
    {
-      asn1_BuildBufferoffset--;
-      asn1_BuildBuffer[asn1_BuildBufferoffset] = (CK_BYTE)size;
-      asn1_BuildBufferoffset--;
-      asn1_BuildBuffer[asn1_BuildBufferoffset] = LENGTH_TAG_ONE_BYTE;
-      asn1_BuildBufferSize += 2;
+      sHeader[uHeaderSize++] = LENGTH_TAG_ONE_BYTE;
+      sHeader[uHeaderSize++] = (CK_CHAR)size;
    }
    else if (size < LENGTH_64K)
    {
-      asn1_BuildBufferoffset--;
-      asn1_BuildBuffer[asn1_BuildBufferoffset] = (CK_BYTE)size;
-      asn1_BuildBufferoffset--;
-      asn1_BuildBuffer[asn1_BuildBufferoffset] = (CK_BYTE)(size >> 8);
-      asn1_BuildBufferoffset--;
-      asn1_BuildBuffer[asn1_BuildBufferoffset] = LENGTH_TAG_TWO_BYTE;
-      asn1_BuildBufferSize += 3;
-   };
-   asn1_BuildBufferoffset--;
-   asn1_BuildBuffer[asn1_BuildBufferoffset] = tag;
-   asn1_BuildBufferSize++;
+      sHeader[uHeaderSize++] = LENGTH_TAG_TWO_BYTE;
+      sHeader[uHeaderSize++] = (CK_CHAR)(size >> 8);
+      sHeader[uHeaderSize++] = (CK_CHAR)size;
+   }
+   else
+   {
+      // length not supported
+      asn1_BuildError = CK_TRUE;
+   }
+   asn1_Build_Push(sHeader, uHeaderSize);
 
    // return uSize of this TLV
    return (asn1_BuildBufferSize - uCurrentTlvSize);
@@ -132,11 +167,8 @@ CK_ULONG asn1_Build_tlv(CK_BYTE tag, CK_CHAR_PTR data, CK_ULONG size)
 {
    CK_ULONG uCurrentTlvSize = asn1_BuildBufferSize;
 
-   asn1_BuildBufferSize += size;
-
    // copy the data to the end of the buffer
-   memcpy(&asn1_BuildBuffer[asn1_BuildBufferoffset - size], data, size);
-   asn1_BuildBufferoffset -= size;
+   asn1_Build_Push(data, size);
 
    asn1_Build_tl(tag, size);
 
@@ -151,36 +183,32 @@ CK_ULONG asn1_Build_tlv_Long(CK_BYTE tag, CK_ULONG Value)
 {
    CK_ULONG size = 0;
    CK_ULONG uCurrentTlvSize = asn1_BuildBufferSize;
+   CK_CHAR  sValue[4];
+   CK_ULONG uLoop;
 
    if (Value < 0xFF)
    {
       size = 1;
-      asn1_BuildBuffer[--asn1_BuildBufferoffset] = (CK_BYTE)Value;
    }
    else if (Value < 0xFFFF)
    {
       size = 2;
-      asn1_BuildBuffer[--asn1_BuildBufferoffset] = (CK_BYTE)Value;
-      asn1_BuildBuffer[--asn1_BuildBufferoffset] = (CK_BYTE)(Value >> 8);
    }
    else if (Value < 0xFFFFFF)
    {
       size = 3;
-      asn1_BuildBuffer[--asn1_BuildBufferoffset] = (CK_BYTE)Value;
-      asn1_BuildBuffer[--asn1_BuildBufferoffset] = (CK_BYTE)(Value >> 8);
-      asn1_BuildBuffer[--asn1_BuildBufferoffset] = (CK_BYTE)(Value >> 16);
    }
    else
    {
       size = 4;
-      asn1_BuildBuffer[--asn1_BuildBufferoffset] = (CK_BYTE)Value;
-      asn1_BuildBuffer[--asn1_BuildBufferoffset] = (CK_BYTE)(Value >> 8);
-      asn1_BuildBuffer[--asn1_BuildBufferoffset] = (CK_BYTE)(Value >> 16);
-      asn1_BuildBuffer[--asn1_BuildBufferoffset] = (CK_BYTE)(Value >> 24);
    }
 
-
-   asn1_BuildBufferSize += size;
+   // the value is in big endian
+   for (uLoop = 0; uLoop < size; uLoop++)
+   {
+      sValue[uLoop] = (CK_CHAR)(Value >> (8 * (size - 1 - uLoop)));
+   }
+   asn1_Build_Push(sValue, size);
 
    asn1_Build_tl(tag, size);
 
@@ -195,11 +223,8 @@ CK_ULONG asn1_Build_t(CK_CHAR_PTR data, CK_ULONG size)
 {
    CK_ULONG uCurrentTlvSize = asn1_BuildBufferSize;
 
-   asn1_BuildBufferSize += size;
-
    // copy the data to the end of the buffer
-   memcpy(&asn1_BuildBuffer[asn1_BuildBufferoffset - size], data, size);
-   asn1_BuildBufferoffset -= size;
+   asn1_Build_Push(data, size);
 
    // return uSize of this TLV
    return (asn1_BuildBufferSize - uCurrentTlvSize);
@@ -210,9 +235,9 @@ CK_ULONG asn1_Build_t(CK_CHAR_PTR data, CK_ULONG size)
 */
 CK_ULONG asn1_BuildNullByte()
 {
-   asn1_BuildBufferoffset--;
-   asn1_BuildBuffer[asn1_BuildBufferoffset] = (CK_BYTE)0x00;
-   asn1_BuildBufferSize++;
+   CK_CHAR sNull[1] = { 0x00 };
+
+   asn1_Build_Push(sNull, sizeof(sNull));
 
    return 1;
 }
@@ -250,71 +275,72 @@ CK_BBOOL asn1_Check_SetTlv(CK_CHAR_PTR data, CK_ULONG size)
 */
 CK_BBOOL asn1_Check_t(CK_BYTE tag)
 {
-   CK_ULONG uSize;
-   CK_BYTE  bTagLen;
-   CK_ULONG uCurrentSize = 0;
-   CK_ULONG uCurrentOffset = 0;
-   CK_BYTE  btest;
+   CK_ULONG    uSize;
+   CK_BYTE     bTagLen;
+   CK_ULONG    uCurrentSize;
+   CK_ULONG    uLimit = asn1_CheckBufferSize;
+   CK_ULONG    uParentEnd;
+   CK_ULONG    uRemaining;
+   CK_CHAR_PTR pTlv;
 
    do
    {
-      // Check tag match
-      btest = asn1_CheckBuffer[asn1_CheckBufferoffset];
-      if (asn1_CheckBuffer[asn1_CheckBufferoffset] != tag)
+      if (asn1_CheckLevel >= ASN1_MAX_TLV_LEVEL)
       {
          break;
       }
-      uCurrentSize++;
 
-      // Check size versus max buffer length
-      uCurrentOffset = asn1_CheckBufferoffset + 1;
-      if (uCurrentOffset >= asn1_CheckBufferSize)
+      // the tlv must be in the buffer, and in the value of the upper level
+      if (asn1_CheckLevel != 0)
+      {
+         uParentEnd = asn1_CheckOffsetValue[asn1_CheckLevel - 1] + asn1_CheckLengthValue[asn1_CheckLevel - 1];
+         if (uParentEnd < uLimit)
+         {
+            uLimit = uParentEnd;
+         }
+      }
+
+      // tag and first length byte must be present
+      if ((asn1_CheckBufferoffset >= uLimit) || ((uLimit - asn1_CheckBufferoffset) < 2))
+      {
+         break;
+      }
+      uRemaining = uLimit - asn1_CheckBufferoffset;
+      pTlv = &asn1_CheckBuffer[asn1_CheckBufferoffset];
+
+      // Check tag match
+      if (pTlv[0] != tag)
       {
          break;
       }
 
       // check Length
-      bTagLen = asn1_CheckBuffer[uCurrentOffset];
+      bTagLen = pTlv[1];
       if (bTagLen < LENGTH_128)
       {
-
-         // Check size versus max buffer length
-         if ((uCurrentOffset + 1) > asn1_CheckBufferSize)
-         {
-            break;
-         }
-
          // get the size
          uSize = (CK_ULONG)bTagLen;
-         uCurrentSize++;
+         uCurrentSize = 2;
       }
-      else if (bTagLen == LENGTH_TAG_ONE_BYTE)
+      else if ((bTagLen == LENGTH_TAG_ONE_BYTE) && (uRemaining >= 3))
       {
-
-         // Check size versus max buffer length
-         if ((uCurrentOffset + 2) > asn1_CheckBufferSize)
-         {
-            break;
-         }
-
          // get the size
-         uSize = asn1_CheckBuffer[asn1_CheckBufferoffset + 2];
-         uCurrentSize += 2;
+         uSize = (CK_ULONG)pTlv[2];
+         uCurrentSize = 3;
       }
-      else if (bTagLen == LENGTH_TAG_TWO_BYTE)
+      else if ((bTagLen == LENGTH_TAG_TWO_BYTE) && (uRemaining >= 4))
       {
-
-         // Check size versus max buffer length
-         if ((uCurrentOffset + 3) > asn1_CheckBufferSize)
-         {
-            break;
-         }
-
          // get the size
-         uSize = (CK_ULONG)(asn1_CheckBuffer[asn1_CheckBufferoffset + 2] << 8) + asn1_CheckBuffer[asn1_CheckBufferoffset + 3];
-         uCurrentSize += 3;
+         uSize = ((CK_ULONG)pTlv[2] << 8) + (CK_ULONG)pTlv[3];
+         uCurrentSize = 4;
       }
       else
+      {
+         break;
+      }
+
+      // the value must be complete
+      if (uSize > (uRemaining - uCurrentSize))
       {
          break;
       }
@@ -322,13 +348,7 @@ CK_BBOOL asn1_Check_t(CK_BYTE tag)
       // if tag string, check the null byte
       if (tag == TAG_BITSTRING)
       {
-         // Check size versus max buffer length
-         if ((uCurrentOffset + 1) > asn1_CheckBufferSize)
-         {
-            break;
-         }
-
-         if (asn1_CheckBuffer[asn1_CheckBufferoffset + uCurrentSize] != 0x00)
+         if ((uSize == 0) || (pTlv[uCurrentSize] != 0x00))
          {
             break;
          }
@@ -336,41 +356,20 @@ CK_BBOOL asn1_Check_t(CK_BYTE tag)
          uSize--;
       }
 
-      // if tag integer, check if negative or positive
-      if (tag == TAG_INTEGER)
+      // if tag integer, check the null byte
+      if ((tag == TAG_INTEGER) && (uSize >= 2))
       {
-         // check value zero (extra zero to put number as positive)
-         if (asn1_CheckBuffer[asn1_CheckBufferoffset + uCurrentSize] == 0x00)
+         // check value zero, and if next byte is greater than 128
+         if ((pTlv[uCurrentSize] == 0x00) && (pTlv[uCurrentSize + 1] > 0x80))
          {
-
-            // Check size versus max buffer length
-            if ((uCurrentOffset + 1) > asn1_CheckBufferSize)
-            {
-               break;
-            }
-
-            // check if next byte is greater than 128 (negative number)
-            if (asn1_CheckBuffer[asn1_CheckBufferoffset + uCurrentSize + 1] > 0x80)
-            {
-               // if positive, increment value offset
-               uCurrentSize++;
-               uSize--;
-            }
-
+            // if positive, increment value offset
+            uCurrentSize++;
+            uSize--;
          }
       }
 
       // Set offset to data
       asn1_CheckOffsetValue[asn1_CheckLevel] = asn1_CheckBufferoffset + uCurrentSize;
-
-
-      // Check size versus max buffer length
-      if ((asn1_CheckBufferoffset + uCurrentSize + uSize) > asn1_CheckBufferSize)
-      {
-         break;
-      }
-
-
       asn1_CheckLengthValue[asn1_CheckLevel] = uSize;
 
       return CK_TRUE;
@@ -414,52 +413,22 @@ CK_CHAR_PTR asn1_Check_GetCurrentValueBuffer()
 */
 CK_BBOOL asn1_Check_GetCurrentValueLong(CK_ULONG_PTR pulInteger)
 {
-   CK_ULONG uOffset = asn1_CheckBufferoffset;
-   CK_BYTE  bLen;
-   CK_ULONG ulInteger = 0;
+   // asn1_Check_t already checked that the value is in the buffer
+   CK_CHAR_PTR pValue = asn1_Check_GetCurrentValueBuffer();
+   CK_ULONG    uLength = asn1_Check_GetCurrentValueLen();
+   CK_ULONG    ulInteger = 0;
+   CK_ULONG    uLoop;
 
-   // go to length
-   uOffset++;
-
-   bLen = asn1_CheckBuffer[uOffset];
-
-   if (bLen == 0x01)
-   {
-      uOffset++;
-      ulInteger = (CK_ULONG)asn1_CheckBuffer[uOffset];
-   }
-   else if (bLen == 0x02)
-   {
-      uOffset++;
-      ulInteger = (CK_ULONG)(asn1_CheckBuffer[uOffset]) << 8;
-      uOffset++;
-      ulInteger = ulInteger + (CK_ULONG)asn1_CheckBuffer[uOffset];
-   }
-
-   else if (bLen == 0x03)
-   {
-      uOffset++;
-      ulInteger = (CK_ULONG)(asn1_CheckBuffer[uOffset]) << 16;
-      uOffset++;
-      ulInteger = (CK_ULONG)(asn1_CheckBuffer[uOffset]) << 8;
-      uOffset++;
-      ulInteger = ulInteger + (CK_ULONG)asn1_CheckBuffer[uOffset];
-   }
-
-   else if (bLen == 0x04)
-   {
-      uOffset++;
-      ulInteger = (CK_ULONG)(asn1_CheckBuffer[uOffset]) << 24;
-      uOffset++;
-      ulInteger = (CK_ULONG)(asn1_CheckBuffer[uOffset]) << 16;
-      uOffset++;
-      ulInteger = (CK_ULONG)(asn1_CheckBuffer[uOffset]) << 8;
-      uOffset++;
-      ulInteger = ulInteger + (CK_ULONG)asn1_CheckBuffer[uOffset];
-   }
-   else
+   // only 1 to 4 bytes are supported
+   if ((uLength == 0) || (uLength > 4))
    {
       return CK_FALSE;
+   }
+
+   // the value is in big endian
+   for (uLoop = 0; uLoop < uLength; uLoop++)
+   {
+      ulInteger = (ulInteger << 8) + (CK_ULONG)pValue[uLoop];
    }
 
    *pulInteger = ulInteger;
@@ -495,13 +464,13 @@ CK_ULONG asn1_Check_GetCurrentTlvLen()
 */
 CK_BBOOL asn1_Check_StepIn()
 {
-   asn1_CheckBufferoffset = asn1_CheckOffsetValue[asn1_CheckLevel];
-   asn1_CheckLevel++;
    // check if level max not reached
-   if (asn1_CheckLevel >= ASN1_MAX_TLV_LEVEL)
+   if ((asn1_CheckLevel + 1) >= ASN1_MAX_TLV_LEVEL)
    {
       return CK_FALSE;
    }
+   asn1_CheckBufferoffset = asn1_CheckOffsetValue[asn1_CheckLevel];
+   asn1_CheckLevel++;
    return CK_TRUE;
 }
 

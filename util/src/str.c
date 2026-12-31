@@ -93,6 +93,9 @@ CK_CHAR_PTR str_ByteArraytoString(CK_CHAR_PTR ByteArray, CK_LONG Length)
          break;
       }
 
+      // empty string if there is no data
+      string[0] = 0;
+
       // loop on all buffer and convert to string
       for (loop = 0; loop < Length; loop++)
       {

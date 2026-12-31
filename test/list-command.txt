@@ -89,9 +89,9 @@ setattribute -password 00000000 -handle=1436 -encapsulate=true
 
 # import key
 //import rsa with aes key wrap
-import -slot=1 -password 00000000 -keyclass=private -keytype=rsa -inputfile=private_rsa.bin -format=bin -key=426 -algo=aes_cbc_pad -label=importrsakey -modifiable=false -extractable=false
+import -slot=1 -password 00000000 -keyclass=private -keytype=rsa -inputfile=private_rsa.bin -format=bin -key=426 -algo=aes_cbc_pad -label=importrsakey -modifiable=false -extractable=false -iv=31323334353637383132333435363738
 import -slot=1 -password 00000000 -keyclass=private -keytype=rsa -inputfile=private_rsa_kwp.bin -format=bin -key=426 -algo=aes_kwp -label=importrsakey -modifiable=false -extractable=false
-import -slot=3 -password 00000000 -keyclass=private -keytype=rsa -inputfile=text.txt -format=text -key=426 -algo=aes_cbc_pad -label=importkey -modifiable=true -extractable=true
+import -slot=3 -password 00000000 -keyclass=private -keytype=rsa -inputfile=text.txt -format=text -key=426 -algo=aes_cbc_pad -label=importkey -modifiable=true -extractable=true -iv=31323334353637383132333435363738
 //import aes with rsa key wrap
 import -slot=1 -password 00000000 -keyclass=secret -keytype=aes -inputfile=wrapped_aes.txt -format=text -key=603 -algo=rsa_oaep_sha256 -label=importaeskey -modifiable=true -extractable=true
 //import aes with aes kwp and kw
@@ -99,17 +99,17 @@ import -slot=1 -password 00000000 -keyclass=secret -keytype=aes -inputfile=aes_k
 import -slot=1 -password 00000000 -keyclass=secret -keytype=aes -inputfile=aes_kw.bin -format=bin -key=426 -keysize=32 -algo=aes_kw -label=importaeskey -modifiable=true -extractable=true
 import -slot=1 -password 00000000 -keyclass=secret -keytype=aes -inputfile=aes_kw.bin -format=bin -key-wrap-label=AES-wrap-key -keysize=32 -algo=aes_kw -label=importaeskey -modifiable=true -extractable=true
 import ecdsa with aes key wrap
-import -slot=1 -password 00000000 -keyclass=private -keytype=ecdsa -inputfile=private_ecdsa.txt -format=text -key=426 -algo=aes_cbc_pad -label=importecdsaprivate -modifiable=true -extractable=true
+import -slot=1 -password 00000000 -keyclass=private -keytype=ecdsa -inputfile=private_ecdsa.txt -format=text -key=426 -algo=aes_cbc_pad -label=importecdsaprivate -modifiable=true -extractable=true -iv=31323334353637383132333435363738
 //import dsa private
-import -password 00000000 -keyclass=private -keytype=dsa -inputfile=private_dsa2k.txt -format=text -key=426 -algo=aes_cbc_pad -label=importdsa2kprivate -modifiable=true -extractable=true
+import -password 00000000 -keyclass=private -keytype=dsa -inputfile=private_dsa2k.txt -format=text -key=426 -algo=aes_cbc_pad -label=importdsa2kprivate -modifiable=true -extractable=true -iv=31323334353637383132333435363738
 //import dh private
-import -password 00000000 -keyclass=private -keytype=dh -inputfile=private_dh_2k_pkcs.txt -format=text -key=426 -algo=aes_cbc_pad -label=importdhdpkcs2kprivate -modifiable=true -extractable=true
-import -password 00000000 -keyclass=private -keytype=dh-x9.42 -inputfile=private_dh_2k_x942.txt -format=text -key=426 -algo=aes_cbc_pad -label=importdhx9422kprivate -modifiable=true -extractable=true
+import -password 00000000 -keyclass=private -keytype=dh -inputfile=private_dh_2k_pkcs.txt -format=text -key=426 -algo=aes_cbc_pad -label=importdhdpkcs2kprivate -modifiable=true -extractable=true -iv=31323334353637383132333435363738
+import -password 00000000 -keyclass=private -keytype=dh-x9.42 -inputfile=private_dh_2k_x942.txt -format=text -key=426 -algo=aes_cbc_pad -label=importdhx9422kprivate -modifiable=true -extractable=true -iv=31323334353637383132333435363738
 //import mldsa private
 import -password 00000000 -keyclass=private -keytype=ml-dsa -inputfile=mldsa87privatekey.txt -format=text -key=426 -algo=aes_kwp -label=importmldsa85private -modifiable=true -extractable=true
 //import mlkem private
 import -password 00000000 -keyclass=private -keytype=ml-kem -inputfile=mlkem512privatekey.txt -format=text -key=426 -algo=aes_kwp -label=importmlkem512private -modifiable=true -extractable=true
-import -password 00000000 -keyclass=private -keytype=ml-kem -inputfile=mlkem768privatekey.txt -format=text -key=426 -algo=aes_cbc_pad -label=importmlkem768private -modifiable=true -extractable=true
+import -password 00000000 -keyclass=private -keytype=ml-kem -inputfile=mlkem768privatekey.txt -format=text -key=426 -algo=aes_cbc_pad -label=importmlkem768private -modifiable=true -extractable=true -iv=31323334353637383132333435363738
 import -password 00000000 -keyclass=private -keytype=ml-kem -inputfile=mlkem1024privatekey.txt -format=text -key=426 -algo=aes_kwp -label=importmlkem1024private -modifiable=true -extractable=true
 //import public key
 import -slot=1 -password 00000000 -keyclass=public -keytype=rsa -inputfile=public_rsa8k.txt -format=text -label=importrsa8k -modifiable=true -extractable=true
@@ -229,11 +229,11 @@ encrypt -slot=3 -password 00000000 -inputfile=aes_key_clear.txt -outputfile=aes_
 
 # decrypt a file
 // aes cbc
-decrypt -slot=3 -password 00000000 -inputfile=encrypt.bin -outputfile=decrypt.bin -format=bin -key=426 -algo=aes_cbc_pad
-decrypt -slot=3 -password 00000000 -inputfile=file.txt -outputfile=decrypt.txt -format=text -key=426 -algo=aes_cbc_pad
+decrypt -slot=3 -password 00000000 -inputfile=encrypt.bin -outputfile=decrypt.bin -format=bin -key=426 -algo=aes_cbc_pad -iv=31323334353637383132333435363738
+decrypt -slot=3 -password 00000000 -inputfile=file.txt -outputfile=decrypt.txt -format=text -key=426 -algo=aes_cbc_pad -iv=31323334353637383132333435363738
 decrypt -slot=3 -password 00000000 -inputfile=file.txt -outputfile=decrypt.txt -format=text -key=426 -algo=aes_cbc_pad -iv=000102030405060708090A0B0C0D0E0F
 // aes gcm
-decrypt -slot=3 -password 00000000 -inputfile=encrypt_gcm.txt -outputfile=aes_key_decrypted_gcm.txt -format=txt -key=426 -algo=aes_gcm
+decrypt -slot=3 -password 00000000 -inputfile=encrypt_gcm.txt -outputfile=aes_key_decrypted_gcm.txt -format=txt -key=426 -algo=aes_gcm -iv=00010000000000000001000000000000
  decrypt -slot=3 -password 00000000 -inputfile=encrypt_gcm.txt -outputfile=aes_key_decrypted_gcm.txt -format=txt -key=426 -algo=aes_gcm -iv=00310000000000000000000000000000 -aad=010203040506 -atl=128
 
 // ras oaep 
